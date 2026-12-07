@@ -1,0 +1,18 @@
+name: YuiShulker
+version: '${version}'
+main: org.tsl.yuishulker.YuiShulkerPlugin
+api-version: '26.2'
+folia-supported: true
+authors: [Chryui]
+description: TSL 独立插件标准模板
+
+commands:
+  yuishulker:
+    description: 插件主命令
+    usage: /yuishulker <status|reload|version>
+    permission: yuishulker.admin
+
+permissions:
+  yuishulker.admin:
+    description: 管理权限
+    default: op
