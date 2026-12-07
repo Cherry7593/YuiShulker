@@ -1,0 +1,109 @@
+# YuiShulker
+
+English · [简体中文](README.md)
+
+Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia support, end-to-end dupe protection and a lossless drop-in replacement for AxShulkers.
+
+## Highlights
+
+- **Zero database**: no H2, SQLite, MySQL or NBT-API. The vanilla container data stored on the shulker box item is the single source of truth, so there is no database that can grow to many gigabytes
+- **Native Folia**: never touches the legacy global scheduler. Delayed work runs on each player's own scheduler and shared state only uses concurrent maps and immutable config snapshots
+- **End-to-end dupe protection**
+  - One open shulker box per player. While it is open, its slot is fully locked against clicks, shift-clicks, number keys, offhand swaps, drops, double-click collecting and creative overwrites
+  - Shulker boxes cannot be nested, and an item blacklist by material or name keyword is available
+  - Every change is written back to the item on the next tick. Each write verifies a runtime session marker; if the box was confiscated or moved away, the menu is cleared and closed immediately so no ghost items survive
+  - Closing, quitting, being kicked, dying, changing worlds, using portals and plugin shutdown all perform a final write and remove the session marker, leaving no plugin data on the item
+  - Session markers left behind by a crash are detected and cleaned on the next open or with `/yuishulker clean`
+- **Lossless AxShulkers migration**: legacy tags such as `AxShulkers-UUID` are stripped on open while contents, names, enchantments and all other vanilla data are kept
+- **Observability**: `/yuishulker status` shows active sessions, total opens and blocked attempts
+
+## Requirements
+
+| Item | Requirement |
+| --- | --- |
+| Server | Paper or Folia 26.2+ |
+| Java | 25 |
+
+## Opening
+
+| Method | Action | Config | Permission |
+| --- | --- | --- | --- |
+| Hand | Right-click the air while holding a shulker box in either hand | `opening.from-hand` | `yuishulker.open.hand` |
+| Inventory | Right-click a shulker box with an empty cursor in your own inventory | `opening.from-inventory` | `yuishulker.open.inventory` |
+| Ender chest | Right-click a shulker box with an empty cursor in your own ender chest | `opening.from-enderchest` | `yuishulker.open.enderchest` |
+
+Shulker boxes can never be opened from chests, barrels, hoppers, merchants or other plugin menus, which removes shared-container races and scams at the root. Stacked shulker boxes must be split before opening.
+
+## Commands
+
+Main command `/yuishulker`, aliases `/yshulker` and `/ys`.
+
+| Command | Description | Sender |
+| --- | --- | --- |
+| `/yuishulker status` | Toggles, language, active sessions, total opens and blocked attempts | Player / console |
+| `/yuishulker reload` | Reload config and language files; disabling the plugin safely saves every open box first | Player / console |
+| `/yuishulker version` | Plugin version and runtime summary | Player / console |
+| `/yuishulker clean` | Remove stale session markers and legacy tags from the shulker box in your main hand | Player |
+
+All commands require `yuishulker.admin`.
+
+## Permissions
+
+| Permission | Default | Description |
+| --- | --- | --- |
+| `yuishulker.use` | everyone | Open portable shulker boxes |
+| `yuishulker.modify` | everyone | Modify contents; without it boxes are read-only |
+| `yuishulker.open.hand` | everyone | Open from hand |
+| `yuishulker.open.inventory` | everyone | Open from inventory |
+| `yuishulker.open.enderchest` | everyone | Open from ender chest |
+| `yuishulker.bypass.cooldown` | op | Skip the opening cooldown |
+| `yuishulker.bypass.blacklist` | op | Skip the item blacklist |
+| `yuishulker.bypass.worlds` | op | Skip the world blacklist |
+| `yuishulker.bypass.commands` | op | Run commands while a box is open |
+| `yuishulker.admin` | op | Admin commands |
+
+## Configuration
+
+See the fully commented [`config.yml`](src/main/resources/config.yml). Apply changes with `/yuishulker reload`.
+
+| Key | Default | Description |
+| --- | --- | --- |
+| `enabled` | `true` | Master switch |
+| `language` | `zh_CN` | Language; `zh_CN` and `en_US` are bundled, custom files can be added under `lang/` |
+| `opening.from-hand` | `true` | Open by right-clicking the air |
+| `opening.hand-require-sneak` | `false` | Require sneaking for hand opening |
+| `opening.from-inventory` | `true` | Open from inventory |
+| `opening.from-enderchest` | `true` | Open from ender chest |
+| `opening.allow-in-creative` | `true` | Allow in creative mode |
+| `opening.cooldown-ms` | `0` | Opening cooldown in milliseconds |
+| `sounds.open` / `sounds.close` | vanilla shulker sounds | Leave empty to disable |
+| `protection.disable-commands-while-open` | `true` | Block commands while a box is open |
+| `protection.command-whitelist` | `[]` | Commands still allowed while open |
+| `protection.disable-moving-while-open` | `false` | Close on movement; no move listener is registered when off |
+| `protection.disable-shulker-placing` | `false` | Disallow placing; right-clicking blocks then opens the box |
+| `protection.disable-shulker-dispensing` | `false` | Stop dispensers from placing shulker boxes |
+| `protection.undestroyable-shulkers` | `false` | Dropped shulker boxes ignore lava, fire, cactus and other damage |
+| `restrictions.blacklisted-worlds` | `[]` | Worlds where portable opening is disabled |
+| `restrictions.blacklisted-items` | `[]` | Banned items by `material` and/or `name-contains` |
+| `migration.clean-legacy-tags` | `true` | Strip legacy plugin tags automatically |
+| `migration.legacy-keys` | `[AxShulkers-UUID]` | Legacy tag names to strip |
+
+## Migrating from AxShulkers
+
+1. Stop the server, remove AxShulkers and install YuiShulker
+2. Keep `migration.clean-legacy-tags: true`. Old boxes lose their `AxShulkers-UUID` tag the next time they are opened, with contents untouched. Admins can also hold a box and run `/yuishulker clean`
+3. Once everything runs fine, delete the AxShulkers database files
+
+> If `enable-obfuscation` was enabled in AxShulkers, contents only lived in its database and the items themselves are empty. Disable that option and let players open their boxes once before migrating
+
+## Building
+
+```bash
+./gradlew clean test build
+```
+
+The plugin jar is `build/libs/YuiShulker-<version>.jar`. The `-plain` jar is an intermediate artifact without the bundled Kotlin runtime and should not be deployed.
+
+## License
+
+[MIT](LICENSE)
