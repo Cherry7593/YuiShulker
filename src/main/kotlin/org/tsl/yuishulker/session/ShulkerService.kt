@@ -1,0 +1,344 @@
+package org.tsl.yuishulker.session
+
+import net.kyori.adventure.key.Key
+import net.kyori.adventure.sound.Sound
+import net.kyori.adventure.text.Component
+import org.bukkit.Bukkit
+import org.bukkit.GameMode
+import org.bukkit.entity.Player
+import org.bukkit.event.inventory.InventoryType
+import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.InventoryHolder
+import org.bukkit.inventory.ItemStack
+import org.tsl.yuishulker.Permissions
+import org.tsl.yuishulker.YuiShulkerPlugin
+import org.tsl.yuishulker.core.Anchor
+import org.tsl.yuishulker.core.AnchorType
+import org.tsl.yuishulker.core.CooldownTracker
+import org.tsl.yuishulker.core.DenyReason
+import org.tsl.yuishulker.core.GuardContext
+import org.tsl.yuishulker.core.OpenDenial
+import org.tsl.yuishulker.core.OpenRequest
+import org.tsl.yuishulker.core.OpenRules
+import org.tsl.yuishulker.core.OpenSource
+import org.tsl.yuishulker.core.RuntimeStats
+import org.tsl.yuishulker.core.SessionHandle
+import org.tsl.yuishulker.core.SessionIo
+import org.tsl.yuishulker.core.SessionLifecycle
+import org.tsl.yuishulker.core.SessionRegistry
+import org.tsl.yuishulker.core.SessionToken
+import org.tsl.yuishulker.core.ShulkerSession
+import org.tsl.yuishulker.core.TokenClassifier
+import org.tsl.yuishulker.core.TokenState
+import org.tsl.yuishulker.core.WritebackOutcome
+import org.tsl.yuishulker.legacy.LegacyTagCleaner
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** 会话专属 27 格潜影盒容器，外部插件与漏斗无法访问。 */
+class ShulkerInventoryHolder(override val session: ShulkerSession, title: Component) : InventoryHolder, SessionHandle {
+    val playerId: UUID get() = session.playerId
+    val sessionId: UUID get() = session.sessionId
+
+    private val gui: Inventory = Bukkit.createInventory(this, InventoryType.SHULKER_BOX, title)
+
+    override fun getInventory(): Inventory = gui
+}
+
+enum class CleanResult { NO_SHULKER, CLEANED, ALREADY_CLEAN }
+
+/**
+ * 会话编排：打开、实时写回、失败即关与幂等关闭。
+ * 所有涉及玩家背包/末影箱的读写都发生在该玩家所属线程（事件线程或 `player.scheduler`）。
+ */
+class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerItems) {
+
+    val bootId: String = SessionToken.newBootId()
+    val registry = SessionRegistry<ShulkerInventoryHolder>()
+    val stats = RuntimeStats()
+    val cooldowns = CooldownTracker()
+    private val lifecycle = SessionLifecycle(registry, stats)
+
+    @Volatile
+    private var legacy = buildLegacySupport()
+    private val legacyErrorLogged = AtomicBoolean(false)
+
+    private val settings get() = plugin.settings
+    private val messages get() = plugin.messages
+
+    fun onSettingsChanged() {
+        legacy = buildLegacySupport()
+    }
+
+    private fun buildLegacySupport() = LegacyTagSupport(LegacyTagCleaner(plugin.settings.migration.legacyKeys)) { error ->
+        if (legacyErrorLogged.compareAndSet(false, true)) {
+            plugin.logger.warning("旧插件标签剥离失败，已保留原物品不做改动: ${error.message}")
+        }
+    }
+
+    // ---- 令牌 ----
+
+    fun tokenState(raw: String?): TokenState = TokenClassifier.classify(raw, bootId, registry::isLive)
+
+    fun hasActiveToken(item: ItemStack?): Boolean = tokenState(items.tokenOf(item)) == TokenState.ACTIVE
+
+    // ---- 打开 ----
+
+    /** 入口是否可用：总开关、入口开关、权限与创造模式。不满足时调用方应保持原版行为。 */
+    fun canUseSource(player: Player, source: OpenSource): Boolean {
+        val s = settings
+        if (!s.enabled) return false
+        val toggle = when (source) {
+            OpenSource.HAND -> s.opening.fromHand
+            OpenSource.INVENTORY -> s.opening.fromInventory
+            OpenSource.ENDER_CHEST -> s.opening.fromEnderChest
+        }
+        if (!toggle) return false
+        if (!player.hasPermission(Permissions.USE) || !player.hasPermission(source.permission)) return false
+        if (!s.opening.allowInCreative && player.gameMode == GameMode.CREATIVE) return false
+        return true
+    }
+
+    fun scheduleOpen(player: Player, anchor: Anchor, source: OpenSource) {
+        player.scheduler.run(plugin, { _ -> open(player, anchor, source) }, null)
+    }
+
+    fun open(player: Player, anchor: Anchor, source: OpenSource): Boolean {
+        val s = settings
+        if (!player.isOnline || !canUseSource(player, source)) return false
+
+        val container = container(player, anchor.type)
+        val original = container.getItem(anchor.slot)
+        val facts = items.facts(original)
+        val now = System.currentTimeMillis()
+        val denial = OpenRules.check(
+            OpenRequest(
+                item = facts,
+                hasOpenSession = registry.has(player.uniqueId),
+                worldBlocked = s.restrictions.blacklistedWorlds.isBlocked(player.world.name) &&
+                    !player.hasPermission(Permissions.BYPASS_WORLDS),
+                cooldownRemainingMs = if (player.hasPermission(Permissions.BYPASS_COOLDOWN)) {
+                    0
+                } else {
+                    cooldowns.remainingMs(player.uniqueId, now, s.opening.cooldownMs)
+                },
+                tokenState = tokenState(facts?.token),
+            ),
+        )
+        when (denial) {
+            null -> Unit
+            OpenDenial.ALREADY_OPEN, OpenDenial.NOT_SHULKER -> return false
+            OpenDenial.BLACKLISTED_WORLD -> return false.also { messages.chat(player, "player.blacklisted-world") }
+            OpenDenial.STACKED -> return false.also { messages.chat(player, "player.stacked-shulker") }
+            OpenDenial.COOLDOWN -> return false.also {
+                val remaining = cooldowns.remainingMs(player.uniqueId, now, s.opening.cooldownMs)
+                messages.actionBar(player, "player.cooldown", mapOf("seconds" to CooldownTracker.formatSeconds(remaining)))
+            }
+            OpenDenial.ACTIVE_TOKEN -> return false.also {
+                // 同一启动周期内仍在使用中的令牌出现在另一件物品上，只可能是复制品
+                stats.blocked.incrementAndGet()
+                messages.chat(player, "player.session-invalidated")
+            }
+        }
+        if (original == null) return false
+
+        var item = original.clone()
+        items.removeToken(item) // 崩服残留令牌自愈
+        if (s.migration.cleanLegacyTags) legacy.clean(item)?.let { item = it }
+
+        val sessionId = UUID.randomUUID()
+        val token = SessionToken(bootId, sessionId).encode()
+        val readOnly = !player.hasPermission(Permissions.MODIFY)
+        val session = ShulkerSession(player.uniqueId, sessionId, token, anchor, readOnly)
+        val title = items.customTitle(item) ?: messages.text("shulker-title")
+        val holder = ShulkerInventoryHolder(session, title)
+        holder.inventory.setContents(items.readContents(item))
+
+        if (!registry.tryRegister(holder)) return false
+        items.setToken(item, token)
+        container.setItem(anchor.slot, item)
+        cooldowns.mark(player.uniqueId, now)
+        stats.opens.incrementAndGet()
+
+        val view = player.openInventory(holder.inventory)
+        if (view == null || view.topInventory.getHolder(false) !== holder) {
+            // 被其他插件取消打开：立即写回并剥离令牌
+            finish(player, holder, playSound = false)
+            return false
+        }
+        playSound(player, s.sounds.open)
+        if (readOnly) messages.actionBar(player, "player.read-only")
+        return true
+    }
+
+    // ---- 写回与关闭 ----
+
+    fun scheduleWrite(player: Player, holder: ShulkerInventoryHolder) {
+        val session = holder.session
+        if (!session.requestWrite()) return
+        val task = player.scheduler.run(
+            plugin,
+            { _ ->
+                session.consumeWrite()
+                if (registry.get(player.uniqueId) === holder) lifecycle.sync(holder, BukkitSessionIo(player, holder))
+            },
+            { session.consumeWrite() },
+        )
+        if (task == null) session.consumeWrite()
+    }
+
+    /** 每次点击前校验锚定，找不到令牌即失败关闭。 */
+    fun validate(player: Player, holder: ShulkerInventoryHolder): Boolean =
+        lifecycle.validate(holder, BukkitSessionIo(player, holder))
+
+    fun finish(player: Player, holder: ShulkerInventoryHolder, playSound: Boolean): WritebackOutcome {
+        val outcome = lifecycle.finish(holder, BukkitSessionIo(player, holder))
+        if (playSound && outcome == WritebackOutcome.WRITTEN) playSound(player, settings.sounds.close)
+        return outcome
+    }
+
+    /** 最终写回并关闭界面；用于换世界、传送门、移动、踢出与重载。 */
+    fun closeSession(player: Player, playSound: Boolean = true): WritebackOutcome {
+        val holder = registry.get(player.uniqueId) ?: return WritebackOutcome.SKIPPED
+        val outcome = finish(player, holder, playSound)
+        if (player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory()
+        return outcome
+    }
+
+    /** 死亡：同步写回背包与掉落列表中的同一件潜影盒，并保证掉落物不带令牌。 */
+    fun finishOnDeath(player: Player, drops: MutableList<ItemStack>) {
+        val holder = registry.get(player.uniqueId) ?: return
+        val token = holder.session.token
+        val dropIndex = drops.indexOfFirst { items.tokenOf(it) == token }
+        val outcome = finish(player, holder, playSound = false)
+        val anchor = holder.session.anchor
+        if (outcome == WritebackOutcome.WRITTEN && dropIndex >= 0 && anchor.type == AnchorType.PLAYER_INVENTORY) {
+            player.inventory.getItem(anchor.slot)?.takeIf(items::isShulker)?.let { drops[dropIndex] = it.clone() }
+        }
+        drops.forEach { if (items.tokenOf(it) == token) items.removeToken(it) }
+        // 死亡事件可能被其他插件取消，此时服务端不会关闭界面，延后一 tick 关闭已失效的会话界面
+        player.scheduler.run(
+            plugin,
+            { _ -> if (player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory() },
+            null,
+        )
+    }
+
+    /** 重载关闭总开关时：在各玩家线程上安全保存并关闭。 */
+    fun closeAllAsync() {
+        registry.snapshot().forEach { holder ->
+            val player = Bukkit.getPlayer(holder.playerId)
+            if (player == null) {
+                abandon(holder)
+            } else {
+                val task = player.scheduler.run(plugin, { _ -> closeSession(player) }, { abandon(holder) })
+                if (task == null) abandon(holder)
+            }
+        }
+    }
+
+    /** 插件卸载：同步收尾，单个失败不影响其他会话。 */
+    fun closeAllNow() {
+        registry.snapshot().forEach { holder ->
+            val player = Bukkit.getPlayer(holder.playerId)
+            try {
+                if (player == null) abandon(holder) else closeSession(player, playSound = false)
+            } catch (error: Throwable) {
+                plugin.logger.warning("卸载时收尾会话失败 ${holder.playerId}: ${error.message}")
+                abandon(holder)
+            }
+        }
+    }
+
+    private fun abandon(holder: ShulkerInventoryHolder) {
+        if (holder.session.tryClose()) stats.blocked.incrementAndGet()
+        holder.inventory.clear()
+        registry.remove(holder)
+    }
+
+    // ---- 管理 ----
+
+    fun cleanHeld(player: Player): CleanResult {
+        val held = player.inventory.itemInMainHand
+        if (!items.isShulker(held)) return CleanResult.NO_SHULKER
+        var item = held.clone()
+        var changed = false
+        if (tokenState(items.tokenOf(item)) == TokenState.STALE) changed = items.removeToken(item)
+        if (settings.migration.cleanLegacyTags) {
+            legacy.clean(item)?.let {
+                item = it
+                changed = true
+            }
+        }
+        if (!changed) return CleanResult.ALREADY_CLEAN
+        player.inventory.setItemInMainHand(item)
+        return CleanResult.CLEANED
+    }
+
+    fun guardContext(player: Player, holder: ShulkerInventoryHolder): GuardContext {
+        val session = holder.session
+        val anchor = session.anchor
+        return GuardContext(
+            anchorSlot = if (anchor.type == AnchorType.PLAYER_INVENTORY) anchor.slot else null,
+            token = session.token,
+            canModify = !session.readOnly,
+            blacklist = settings.restrictions.blacklistedItems,
+            bypassBlacklist = player.hasPermission(Permissions.BYPASS_BLACKLIST),
+        )
+    }
+
+    fun notifyDenied(player: Player, reason: DenyReason) {
+        when (reason) {
+            DenyReason.SLOT_LOCKED -> messages.actionBar(player, "player.slot-locked")
+            DenyReason.READ_ONLY -> messages.actionBar(player, "player.read-only")
+            DenyReason.NESTED_SHULKER -> messages.chat(player, "player.nested-shulker")
+            DenyReason.BANNED_ITEM -> messages.chat(player, "player.banned-item")
+        }
+    }
+
+    private fun container(player: Player, type: AnchorType): Inventory = when (type) {
+        AnchorType.PLAYER_INVENTORY -> player.inventory
+        AnchorType.ENDER_CHEST -> player.enderChest
+    }
+
+    private fun playSound(player: Player, key: String?) {
+        if (key == null) return
+        val s = settings.sounds
+        runCatching { player.playSound(Sound.sound(Key.key(key), Sound.Source.BLOCK, s.volume, s.pitch)) }
+    }
+
+    private inner class BukkitSessionIo(
+        private val player: Player,
+        private val holder: ShulkerInventoryHolder,
+    ) : SessionIo {
+        private fun container(): Inventory = container(player, holder.session.anchor.type)
+
+        override fun containerSize(): Int = container().size
+
+        override fun factsAt(slot: Int) = items.facts(container().getItem(slot))
+
+        override fun writeContents(slot: Int, stripToken: Boolean) {
+            val target = container()
+            val current = target.getItem(slot) ?: return
+            val updated = current.clone()
+            items.writeContents(updated, holder.inventory.contents)
+            if (stripToken) items.removeToken(updated)
+            target.setItem(slot, updated)
+        }
+
+        override fun discardGui() = holder.inventory.clear()
+
+        override fun closeGui() {
+            // 可能处于点击事件内，延后一 tick 关闭；会话已注销，残留界面的任何点击都会被拦截
+            player.scheduler.run(
+                plugin,
+                { _ -> if (player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory() },
+                null,
+            )
+        }
+
+        override fun notifyInvalidated() {
+            if (player.isOnline) messages.chat(player, "player.session-invalidated")
+        }
+    }
+}

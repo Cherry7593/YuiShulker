@@ -43,6 +43,8 @@ tasks.shadowJar {
     archiveClassifier.set("")
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
+    // 仅保留实际用到的 Kotlin 运行库类，保持成品精简
+    minimize()
     relocate("kotlin", "${project.group}.libs.kotlin")
     relocate("org.intellij.lang.annotations", "${project.group}.libs.annotations.intellij")
     relocate("org.jetbrains.annotations", "${project.group}.libs.annotations.jetbrains")

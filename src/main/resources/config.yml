@@ -1,3 +1,72 @@
-# 插件总开关与基础配置
+# ============================================================
+#  YuiShulker 便携潜影盒 · Portable Shulker Boxes
+#  零数据库：潜影盒物品自身的原版容器数据就是唯一存档
+#  修改后执行 /yuishulker reload 即可热重载
+# ============================================================
+
+# 总开关；关闭时会先安全保存并关闭所有正在打开的潜影盒
 enabled: true
-prefix: "<gold><bold>≡ YuiShulker »</bold></gold> "
+
+# 语言文件，对应 plugins/YuiShulker/lang/<language>.yml
+# 内置 zh_CN、en_US；也可以复制一份改名放进 lang/ 自定义
+language: zh_CN
+
+opening:
+  # 主手/副手持潜影盒右键空气打开，权限 yuishulker.open.hand
+  # 右键方块仍是原版放置；开启 protection.disable-shulker-placing 后右键方块也会打开
+  from-hand: true
+  # 手持打开是否需要同时按住潜行
+  hand-require-sneak: false
+  # 在自己的背包界面里空手右键潜影盒打开，权限 yuishulker.open.inventory
+  from-inventory: true
+  # 在自己的末影箱界面里空手右键潜影盒打开，权限 yuishulker.open.enderchest
+  from-enderchest: true
+  # 创造模式下是否允许便携打开
+  allow-in-creative: true
+  # 两次打开之间的冷却，单位毫秒；0 为不限制，权限 yuishulker.bypass.cooldown 可跳过
+  cooldown-ms: 0
+
+sounds:
+  # 打开与关闭音效，留空 "" 即关闭
+  open: "minecraft:block.shulker_box.open"
+  close: "minecraft:block.shulker_box.close"
+  volume: 0.6
+  pitch: 1.0
+
+protection:
+  # 打开潜影盒期间禁止使用指令，防止借拍卖行/交易类指令诈骗或刷物
+  # 权限 yuishulker.bypass.commands 可跳过
+  disable-commands-while-open: true
+  # 打开期间仍允许使用的指令，不带斜杠，例如 [msg, tell, r]
+  command-whitelist: []
+  # 打开期间一旦移动就自动保存并收起；关闭时不注册移动监听，零额外开销
+  disable-moving-while-open: false
+  # 禁止把潜影盒放置成方块
+  disable-shulker-placing: false
+  # 禁止发射器把潜影盒放置出去
+  disable-shulker-dispensing: false
+  # 潜影盒掉落物免疫岩浆、火焰、仙人掌等伤害
+  undestroyable-shulkers: false
+
+restrictions:
+  # 不允许便携打开潜影盒的世界名，权限 yuishulker.bypass.worlds 可跳过
+  blacklisted-worlds: []
+  # 禁止放入潜影盒的物品，权限 yuishulker.bypass.blacklist 可跳过
+  # material 按物品类型匹配；name-contains 按去掉颜色代码后的名称子串匹配，不区分大小写
+  # 同一条同时写两项时需两者都命中
+  # 示例：
+  # blacklisted-items:
+  #   - material: BARRIER
+  #   - name-contains: "绑定物品"
+  #   - material: DIAMOND_SWORD
+  #     name-contains: "活动奖励"
+  blacklisted-items: []
+
+migration:
+  # 打开潜影盒或执行 /yuishulker clean 时，无损剥离旧插件留下的标签
+  # 只删除下方列出的键，容器物品、名称、附魔等原版数据全部保留
+  clean-legacy-tags: true
+  # 需要剥离的旧标签名；AxShulkers 默认为 AxShulkers-UUID
+  # 写成 namespace:key 时还会顺带清理同名 PDC 键
+  legacy-keys:
+    - "AxShulkers-UUID"

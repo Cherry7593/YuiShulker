@@ -4,15 +4,42 @@ main: org.tsl.yuishulker.YuiShulkerPlugin
 api-version: '26.2'
 folia-supported: true
 authors: [Chryui]
-description: TSL 独立插件标准模板
+description: Zero-database, dupe-proof portable shulker boxes for Paper and Folia
 
 commands:
   yuishulker:
-    description: 插件主命令
-    usage: /yuishulker <status|reload|version>
-    permission: yuishulker.admin
+    description: YuiShulker admin command
+    usage: /yuishulker <status|reload|version|clean>
+    aliases: [yshulker, ys]
 
 permissions:
+  yuishulker.use:
+    description: Open portable shulker boxes
+    default: true
+  yuishulker.modify:
+    description: Modify items inside opened shulker boxes, without it boxes are read-only
+    default: true
+  yuishulker.open.hand:
+    description: Open a shulker box by right-clicking the air while holding it
+    default: true
+  yuishulker.open.inventory:
+    description: Open a shulker box by right-clicking it in your own inventory
+    default: true
+  yuishulker.open.enderchest:
+    description: Open a shulker box by right-clicking it in your own ender chest
+    default: true
+  yuishulker.bypass.cooldown:
+    description: Bypass the opening cooldown
+    default: op
+  yuishulker.bypass.blacklist:
+    description: Bypass the item blacklist
+    default: op
+  yuishulker.bypass.worlds:
+    description: Bypass the world blacklist
+    default: op
+  yuishulker.bypass.commands:
+    description: Run commands while a shulker box is open
+    default: op
   yuishulker.admin:
-    description: 管理权限
+    description: Use /yuishulker status, reload, version and clean
     default: op
