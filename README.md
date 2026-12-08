@@ -10,10 +10,14 @@
 - **原生 Folia**：不调用旧版全局调度器，所有延迟任务都走玩家自己的调度器；跨线程状态只用并发容器与不可变配置快照
 - **全链路防刷**
   - 每位玩家同一时间只能打开 1 个潜影盒，打开期间该潜影盒所在格子完全锁定：点击、Shift、数字键、副手交换、丢弃、双击聚合、创造模式覆写全部拦截
-  - 禁止潜影盒套娃，支持按物品类型与名称关键字设置违禁品
+  - 禁止潜影盒套娃（含收纳袋夹带），支持按物品类型与名称关键字设置违禁品；自动跳过带原版 `equippable`（可穿戴）组件的方块帽子/融合头盔
   - 每次改动在下一 tick 实时写回潜影盒；写回前校验运行期会话标记，潜影盒一旦被没收或外力移走就立即清空并关闭界面，绝不留下幽灵物品
   - 关闭、退出、被踢、死亡、换世界、穿越传送门、插件卸载时都会最终写回并移除会话标记，潜影盒上不留任何插件数据
   - 崩服残留的会话标记会在下次打开或 `/yuishulker clean` 时自动识别并清理
+- **顺手交互体验**
+  - 从末影箱打开的潜影盒在手动关闭后自动切回末影箱
+  - 光标拿着潜影盒右键自己背包或末影箱的空槽位，直接原子取出盒内首个非空物品（空盒自动保持原版放入）
+  - 开着原版容器或工作方块界面（箱子、木桶、工作台、熔炉、铁砧等）时，也能直接右键下方自己背包里的潜影盒打开或快取，同时自动避开第三方插件菜单与共享容器内部潜影盒
 - **从 AxShulkers 无损切换**：打开潜影盒时自动剥离 `AxShulkers-UUID` 等旧标签，容器物品、名称、附魔等原版数据全部保留
 - **可观测**：`/yuishulker status` 实时查看打开数、累计打开次数与拦截次数
 
@@ -29,10 +33,11 @@
 | 方式 | 操作 | 配置开关 | 权限 |
 | --- | --- | --- | --- |
 | 手持 | 主手或副手拿着潜影盒右键空气 | `opening.from-hand` | `yuishulker.open.hand` |
-| 背包 | 在自己的背包界面中空手右键潜影盒 | `opening.from-inventory` | `yuishulker.open.inventory` |
-| 末影箱 | 在自己的末影箱界面中空手右键潜影盒 | `opening.from-enderchest` | `yuishulker.open.enderchest` |
+| 背包 | 在自己的背包或原版容器/工作方块界面下方自己背包中空手右键潜影盒 | `opening.from-inventory` / `opening.from-vanilla-containers` | `yuishulker.open.inventory` |
+| 末影箱 | 在自己的末影箱界面中空手右键潜影盒（手动关闭后自动切回末影箱） | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
+| 光标快取 | 光标拿着潜影盒右键自己背包或末影箱的普通空槽位，直接取出首个非空物品 | `opening.cursor-quick-extract` | `yuishulker.open.*` + `yuishulker.modify` |
 
-普通箱子、木桶、漏斗、交易界面以及其他插件的菜单里都无法打开潜影盒，从根源上避免多人共享容器带来的刷物与诈骗。堆叠在一起的潜影盒需要先拆分才能打开。
+箱子、木桶、漏斗等共享容器**内部**的潜影盒以及第三方插件自定义菜单中一律无法打开，从根源上避免多人共享容器带来的刷物与冲突。堆叠在一起的潜影盒需要先拆分才能打开。
 
 ## 命令
 
@@ -73,7 +78,10 @@
 | `opening.from-hand` | `true` | 手持右键空气打开 |
 | `opening.hand-require-sneak` | `false` | 手持打开是否需要潜行 |
 | `opening.from-inventory` | `true` | 背包内右键打开 |
+| `opening.from-vanilla-containers` | `true` | 开着原版容器/工作方块界面时，允许操作下方自己背包里的潜影盒 |
 | `opening.from-enderchest` | `true` | 末影箱内右键打开 |
+| `opening.return-to-enderchest` | `true` | 从末影箱打开的潜影盒手动关闭后自动切回末影箱 |
+| `opening.cursor-quick-extract` | `true` | 光标持盒右键空槽位直接取出首个非空物品 |
 | `opening.allow-in-creative` | `true` | 创造模式是否可用 |
 | `opening.cooldown-ms` | `0` | 打开冷却，单位毫秒 |
 | `sounds.open` / `sounds.close` | 原版潜影盒音效 | 留空即关闭 |

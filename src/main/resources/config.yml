@@ -19,8 +19,15 @@ opening:
   hand-require-sneak: false
   # 在自己的背包界面里空手右键潜影盒打开，权限 yuishulker.open.inventory
   from-inventory: true
+  # 开着原版容器或工作方块界面（箱子、木桶、工作台、熔炉、铁砧等）时，允许右键下方自己背包里的潜影盒
+  # 自动跳过第三方插件菜单，也不会直接打开箱子等共享容器内部的潜影盒
+  from-vanilla-containers: true
   # 在自己的末影箱界面里空手右键潜影盒打开，权限 yuishulker.open.enderchest
   from-enderchest: true
+  # 从末影箱打开的潜影盒在玩家手动关闭后，自动切回末影箱界面
+  return-to-enderchest: true
+  # 光标拿着潜影盒右键自己背包或末影箱空槽位时，直接取出盒内第一个非空物品；空盒自动保持原版放入
+  cursor-quick-extract: true
   # 创造模式下是否允许便携打开
   allow-in-creative: true
   # 两次打开之间的冷却，单位毫秒；0 为不限制，权限 yuishulker.bypass.cooldown 可跳过

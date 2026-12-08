@@ -1,5 +1,7 @@
 package org.tsl.yuishulker.listener
 
+import org.bukkit.block.DoubleChest
+import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
 import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
@@ -10,15 +12,20 @@ import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.inventory.BlockInventoryHolder
 import org.bukkit.inventory.EquipmentSlot
+import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.InventoryHolder
 import org.tsl.yuishulker.Permissions
 import org.tsl.yuishulker.YuiShulkerPlugin
 import org.tsl.yuishulker.core.Anchor
 import org.tsl.yuishulker.core.OpenSource
+import org.tsl.yuishulker.session.ShulkerInventoryHolder
 
 /**
- * 三个打开入口：手持右键空气、自身背包界面右键、自身末影箱界面右键。
- * 普通箱子、木桶、交易与其他插件 GUI 一律不处理。
+ * 打开入口：手持右键空气、自身背包界面右键、自身末影箱界面右键，
+ * 以及开启原版容器/工作方块界面时右键下方自身背包里的潜影盒。
+ * 第三方插件菜单与箱子等共享容器上方的潜影盒一律不处理。
  */
 class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
 
@@ -64,26 +71,16 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
         val player = event.whoClicked as? Player ?: return
         val clicked = event.clickedInventory ?: return
         val current = event.currentItem
-        if (!service.items.isShulker(current)) return
         val cursor = event.cursor
+
+        if ((current == null || current.isEmpty) && service.items.isShulker(cursor)) {
+            handleCursorQuickExtract(event, player, clicked, cursor)
+            return
+        }
+        if (!service.items.isShulker(current)) return
         if (!cursor.isEmpty) return
 
-        val top = event.view.topInventory
-        val (anchor, source) = when (top.type) {
-            InventoryType.CRAFTING, InventoryType.PLAYER -> {
-                if (clicked.type != InventoryType.PLAYER) return
-                Anchor.playerInventory(event.slot) to OpenSource.INVENTORY
-            }
-            InventoryType.ENDER_CHEST -> {
-                if (!isOwnEnderChest(player, top)) return
-                when {
-                    clicked == top -> Anchor.enderChest(event.slot) to OpenSource.ENDER_CHEST
-                    clicked.type == InventoryType.PLAYER -> Anchor.playerInventory(event.slot) to OpenSource.ENDER_CHEST
-                    else -> return
-                }
-            }
-            else -> return
-        }
+        val (anchor, source) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
         if (!service.canUseSource(player, source)) return
         if (service.registry.has(player.uniqueId)) return
 
@@ -92,11 +89,117 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
         service.scheduleOpen(player, anchor, source)
     }
 
+    private fun handleCursorQuickExtract(
+        event: InventoryClickEvent,
+        player: Player,
+        clicked: Inventory,
+        cursor: org.bukkit.inventory.ItemStack,
+    ) {
+        if (service.registry.has(player.uniqueId)) return
+        if (event.slotType != InventoryType.SlotType.CONTAINER && event.slotType != InventoryType.SlotType.QUICKBAR) return
+        if (event.slot !in 0 until clicked.size) return
+        val (_, source) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
+        val result = service.quickExtractFromCursor(player, cursor, source) ?: return
+
+        event.isCancelled = true
+        clicked.setItem(event.slot, result.extractedItem)
+        event.view.setCursor(result.updatedCursor)
+    }
+
+    private fun resolveInventoryTarget(
+        player: Player,
+        top: Inventory,
+        clicked: Inventory,
+        slot: Int,
+    ): Pair<Anchor, OpenSource>? = when (top.type) {
+        InventoryType.CRAFTING, InventoryType.PLAYER -> {
+            if (clicked.type != InventoryType.PLAYER) null
+            else Anchor.playerInventory(slot) to OpenSource.INVENTORY
+        }
+        InventoryType.ENDER_CHEST -> {
+            if (!isOwnEnderChest(player, top)) null
+            else when {
+                clicked == top -> Anchor.enderChest(slot) to OpenSource.ENDER_CHEST
+                clicked.type == InventoryType.PLAYER -> Anchor.playerInventory(slot) to OpenSource.ENDER_CHEST
+                else -> null
+            }
+        }
+        else -> {
+            if (!plugin.settings.opening.fromVanillaContainers) null
+            else if (clicked.type != InventoryType.PLAYER) null
+            else if (!isAllowedVanillaTop(top)) null
+            else Anchor.playerInventory(slot) to OpenSource.INVENTORY
+        }
+    }
+
     /** 仅作启发式判断：右键箱子、门等可交互方块时保留原版交互。 */
     @Suppress("DEPRECATION")
     private fun isInteractable(type: org.bukkit.Material): Boolean = type.isInteractable
 
     /** 只认玩家自己的真实末影箱，其他插件伪造的 ENDER_CHEST 菜单一律不处理。 */
-    private fun isOwnEnderChest(player: Player, top: org.bukkit.inventory.Inventory): Boolean =
+    private fun isOwnEnderChest(player: Player, top: Inventory): Boolean =
         top == player.enderChest
+
+    companion object {
+        /** 容易被插件拿来伪装自定义菜单的容器类型：必须绑定真实世界坐标与原版容器持有者。 */
+        private val WORLD_BOUND_CONTAINERS = setOf(
+            "CHEST",
+            "BARREL",
+            "SHULKER_BOX",
+            "DISPENSER",
+            "DROPPER",
+            "HOPPER",
+        )
+
+        /** 原版工作方块、熔炉与交易界面（含原版便携工作台）：排除第三方自定义持有者即可放行。 */
+        private val VANILLA_WORKSTATIONS = setOf(
+            "WORKBENCH",
+            "ANVIL",
+            "ENCHANTING",
+            "FURNACE",
+            "BLAST_FURNACE",
+            "SMOKER",
+            "BREWING",
+            "GRINDSTONE",
+            "STONECUTTER",
+            "SMITHING",
+            "CARTOGRAPHY",
+            "LOOM",
+            "BEACON",
+            "CRAFTER",
+            "MERCHANT",
+            "LECTERN",
+        )
+
+        private fun isAllowedVanillaTop(top: Inventory): Boolean {
+            val holder = top.holder
+            return isAllowedVanillaTop(
+                typeName = top.type.name,
+                hasLocation = top.location != null,
+                isNullHolder = holder == null,
+                isVanillaHolder = isVanillaHolder(holder),
+                isShulkerSession = holder is ShulkerInventoryHolder,
+            )
+        }
+
+        internal fun isAllowedVanillaTop(
+            typeName: String,
+            hasLocation: Boolean,
+            isNullHolder: Boolean,
+            isVanillaHolder: Boolean,
+            isShulkerSession: Boolean = false,
+        ): Boolean {
+            if (isShulkerSession) return false
+            if (typeName in WORLD_BOUND_CONTAINERS) {
+                return hasLocation && isVanillaHolder
+            }
+            if (typeName in VANILLA_WORKSTATIONS) {
+                return isNullHolder || isVanillaHolder
+            }
+            return false
+        }
+
+        private fun isVanillaHolder(holder: InventoryHolder?): Boolean =
+            holder is BlockInventoryHolder || holder is DoubleChest || holder is Entity
+    }
 }

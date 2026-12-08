@@ -1,5 +1,8 @@
 package org.tsl.yuishulker.core
 
+import org.tsl.yuishulker.config.PluginSettings
+import org.tsl.yuishulker.session.ShulkerItems
+import org.tsl.yuishulker.session.ShulkerService
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -72,5 +75,117 @@ class RulesTest {
         assertFalse(whitelist.allows("/ah sell 100"))
         assertFalse(whitelist.allows("/"))
         assertFalse(CommandWhitelist.EMPTY.allows("/msg a"))
+    }
+
+    @Test
+    fun `equippable shulker-material items are excluded from portable shulkers`() {
+        assertTrue(ShulkerItems.isPortableShulker(taggedShulker = true, equippable = false))
+        assertFalse(ShulkerItems.isPortableShulker(taggedShulker = true, equippable = true))
+        assertFalse(ShulkerItems.isPortableShulker(taggedShulker = false, equippable = false))
+    }
+
+    @Test
+    fun `return to ender chest only triggers for ender chest sessions when enabled`() {
+        val defaults = PluginSettings()
+        assertTrue(ShulkerService.shouldReturnToEnderChest(defaults, OpenSource.ENDER_CHEST))
+        assertFalse(ShulkerService.shouldReturnToEnderChest(defaults, OpenSource.HAND))
+        assertFalse(ShulkerService.shouldReturnToEnderChest(defaults, OpenSource.INVENTORY))
+        assertFalse(
+            ShulkerService.shouldReturnToEnderChest(
+                defaults.copy(opening = defaults.opening.copy(returnToEnderChest = false)),
+                OpenSource.ENDER_CHEST,
+            ),
+        )
+        assertFalse(
+            ShulkerService.shouldReturnToEnderChest(
+                defaults.copy(opening = defaults.opening.copy(fromEnderChest = false)),
+                OpenSource.ENDER_CHEST,
+            ),
+        )
+        assertFalse(ShulkerService.shouldReturnToEnderChest(defaults.copy(enabled = false), OpenSource.ENDER_CHEST))
+    }
+
+    @Test
+    fun `cursor quick extract enforces toggle permissions stack size and active token`() {
+        val defaults = PluginSettings()
+        val shulker = ItemFacts("SHULKER_BOX", 1, isShulker = true)
+        assertTrue(
+            ShulkerService.canCursorQuickExtract(
+                settings = defaults,
+                canUseSource = true,
+                canModify = true,
+                worldBlocked = false,
+                hasOpenSession = false,
+                cursor = shulker,
+                tokenState = TokenState.NONE,
+            ),
+        )
+        assertTrue(
+            ShulkerService.canCursorQuickExtract(
+                settings = defaults,
+                canUseSource = true,
+                canModify = true,
+                worldBlocked = false,
+                hasOpenSession = false,
+                cursor = shulker,
+                tokenState = TokenState.STALE,
+            ),
+            "崩服残留令牌应允许自愈并继续取出",
+        )
+        assertFalse(
+            ShulkerService.canCursorQuickExtract(
+                settings = defaults.copy(opening = defaults.opening.copy(cursorQuickExtract = false)),
+                canUseSource = true,
+                canModify = true,
+                worldBlocked = false,
+                hasOpenSession = false,
+                cursor = shulker,
+                tokenState = TokenState.NONE,
+            ),
+        )
+        assertFalse(
+            ShulkerService.canCursorQuickExtract(
+                settings = defaults,
+                canUseSource = true,
+                canModify = false,
+                worldBlocked = false,
+                hasOpenSession = false,
+                cursor = shulker,
+                tokenState = TokenState.NONE,
+            ),
+        )
+        assertFalse(
+            ShulkerService.canCursorQuickExtract(
+                settings = defaults,
+                canUseSource = true,
+                canModify = true,
+                worldBlocked = true,
+                hasOpenSession = false,
+                cursor = shulker,
+                tokenState = TokenState.NONE,
+            ),
+        )
+        assertFalse(
+            ShulkerService.canCursorQuickExtract(
+                settings = defaults,
+                canUseSource = true,
+                canModify = true,
+                worldBlocked = false,
+                hasOpenSession = false,
+                cursor = shulker.copy(amount = 2),
+                tokenState = TokenState.NONE,
+            ),
+        )
+        assertFalse(
+            ShulkerService.canCursorQuickExtract(
+                settings = defaults,
+                canUseSource = true,
+                canModify = true,
+                worldBlocked = false,
+                hasOpenSession = false,
+                cursor = shulker,
+                tokenState = TokenState.ACTIVE,
+            ),
+        )
     }
 }

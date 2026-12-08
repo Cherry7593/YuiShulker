@@ -12,6 +12,7 @@ import org.bukkit.inventory.InventoryHolder
 import org.bukkit.inventory.ItemStack
 import org.tsl.yuishulker.Permissions
 import org.tsl.yuishulker.YuiShulkerPlugin
+import org.tsl.yuishulker.config.PluginSettings
 import org.tsl.yuishulker.core.Anchor
 import org.tsl.yuishulker.core.AnchorType
 import org.tsl.yuishulker.core.CooldownTracker
@@ -46,6 +47,8 @@ class ShulkerInventoryHolder(override val session: ShulkerSession, title: Compon
 }
 
 enum class CleanResult { NO_SHULKER, CLEANED, ALREADY_CLEAN }
+
+data class QuickExtractResult(val updatedCursor: ItemStack, val extractedItem: ItemStack)
 
 /**
  * 会话编排：打开、实时写回、失败即关与幂等关闭。
@@ -149,7 +152,7 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         val sessionId = UUID.randomUUID()
         val token = SessionToken(bootId, sessionId).encode()
         val readOnly = !player.hasPermission(Permissions.MODIFY)
-        val session = ShulkerSession(player.uniqueId, sessionId, token, anchor, readOnly)
+        val session = ShulkerSession(player.uniqueId, sessionId, token, anchor, readOnly, source)
         val title = items.customTitle(item) ?: messages.text("shulker-title")
         val holder = ShulkerInventoryHolder(session, title)
         holder.inventory.setContents(items.readContents(item))
@@ -169,6 +172,45 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         playSound(player, s.sounds.open)
         if (readOnly) messages.actionBar(player, "player.read-only")
         return true
+    }
+
+    /**
+     * 光标持潜影盒右键空槽位时，原子取出盒内第一个非空物品。
+     * 空盒、无修改权限、禁用世界、堆叠盒或含活跃会话令牌时返回 `null`，调用方回退原版行为。
+     */
+    fun quickExtractFromCursor(player: Player, cursor: ItemStack, source: OpenSource): QuickExtractResult? {
+        val s = settings
+        val facts = items.facts(cursor)
+        val worldBlocked = s.restrictions.blacklistedWorlds.isBlocked(player.world.name) &&
+            !player.hasPermission(Permissions.BYPASS_WORLDS)
+        if (
+            !canCursorQuickExtract(
+                settings = s,
+                canUseSource = canUseSource(player, source),
+                canModify = player.hasPermission(Permissions.MODIFY),
+                worldBlocked = worldBlocked,
+                hasOpenSession = registry.has(player.uniqueId),
+                cursor = facts,
+                tokenState = tokenState(facts?.token),
+            )
+        ) {
+            return null
+        }
+
+        val contents = items.readContents(cursor)
+        val firstIndex = contents.indexOfFirst { it != null && !it.isEmpty }
+        if (firstIndex < 0) return null
+
+        val extracted = contents[firstIndex]!!.clone()
+        contents[firstIndex] = null
+
+        var updatedCursor = cursor.clone()
+        items.removeToken(updatedCursor)
+        if (s.migration.cleanLegacyTags) legacy.clean(updatedCursor)?.let { updatedCursor = it }
+        items.writeContents(updatedCursor, contents)
+
+        if (s.sounds.open != null) playSound(player, QUICK_EXTRACT_SOUND)
+        return QuickExtractResult(updatedCursor = updatedCursor, extractedItem = extracted)
     }
 
     // ---- 写回与关闭 ----
@@ -195,6 +237,22 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         val outcome = lifecycle.finish(holder, BukkitSessionIo(player, holder))
         if (playSound && outcome == WritebackOutcome.WRITTEN) playSound(player, settings.sounds.close)
         return outcome
+    }
+
+    /** 从末影箱打开的潜影盒在玩家手动正常关闭后，延后一 tick 切回其末影箱。 */
+    fun maybeReturnToEnderChest(player: Player, session: ShulkerSession) {
+        if (!shouldReturnToEnderChest(settings, session.source)) return
+        if (!player.isOnline || player.isDead) return
+        player.scheduler.run(
+            plugin,
+            { _ ->
+                if (!player.isOnline || player.isDead) return@run
+                if (registry.has(player.uniqueId)) return@run
+                if (player.openInventory.topInventory.type != InventoryType.CRAFTING) return@run
+                player.openInventory(player.enderChest)
+            },
+            null,
+        )
     }
 
     /** 最终写回并关闭界面；用于换世界、传送门、移动、踢出与重载。 */
@@ -340,5 +398,32 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         override fun notifyInvalidated() {
             if (player.isOnline) messages.chat(player, "player.session-invalidated")
         }
+    }
+
+    companion object {
+        private const val QUICK_EXTRACT_SOUND = "minecraft:item.bundle.remove_one"
+
+        internal fun shouldReturnToEnderChest(settings: PluginSettings, source: OpenSource): Boolean =
+            settings.enabled && settings.opening.fromEnderChest && settings.opening.returnToEnderChest &&
+                source == OpenSource.ENDER_CHEST
+
+        internal fun canCursorQuickExtract(
+            settings: PluginSettings,
+            canUseSource: Boolean,
+            canModify: Boolean,
+            worldBlocked: Boolean,
+            hasOpenSession: Boolean,
+            cursor: org.tsl.yuishulker.core.ItemFacts?,
+            tokenState: TokenState,
+        ): Boolean = settings.enabled &&
+            settings.opening.cursorQuickExtract &&
+            canUseSource &&
+            canModify &&
+            !worldBlocked &&
+            !hasOpenSession &&
+            cursor != null &&
+            cursor.isShulker &&
+            cursor.amount == 1 &&
+            tokenState != TokenState.ACTIVE
     }
 }

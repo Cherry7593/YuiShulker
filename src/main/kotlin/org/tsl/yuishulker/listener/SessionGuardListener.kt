@@ -29,6 +29,7 @@ import org.tsl.yuishulker.core.ClickGuard
 import org.tsl.yuishulker.core.ClickInput
 import org.tsl.yuishulker.core.ClickKind
 import org.tsl.yuishulker.core.DenyReason
+import org.tsl.yuishulker.core.WritebackOutcome
 import org.tsl.yuishulker.session.ShulkerInventoryHolder
 
 /** 会话期间的全链路防刷锁与关闭即清理。 */
@@ -193,7 +194,10 @@ class SessionGuardListener(private val plugin: YuiShulkerPlugin) : Listener {
         val holder = event.inventory.getHolder(false) as? ShulkerInventoryHolder ?: return
         val player = event.player as? Player ?: return
         if (service.registry.get(player.uniqueId) !== holder) return
-        service.finish(player, holder, playSound = true)
+        val outcome = service.finish(player, holder, playSound = true)
+        if (event.reason == InventoryCloseEvent.Reason.PLAYER && outcome == WritebackOutcome.WRITTEN) {
+            service.maybeReturnToEnderChest(player, holder.session)
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

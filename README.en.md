@@ -10,10 +10,14 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
 - **Native Folia**: never touches the legacy global scheduler. Delayed work runs on each player's own scheduler and shared state only uses concurrent maps and immutable config snapshots
 - **End-to-end dupe protection**
   - One open shulker box per player. While it is open, its slot is fully locked against clicks, shift-clicks, number keys, offhand swaps, drops, double-click collecting and creative overwrites
-  - Shulker boxes cannot be nested, and an item blacklist by material or name keyword is available
+  - Shulker boxes cannot be nested (including inside bundles), and an item blacklist by material or name keyword is available; items carrying the vanilla `equippable` component (such as cosmetic shulker hats/helmets) are automatically ignored
   - Every change is written back to the item on the next tick. Each write verifies a runtime session marker; if the box was confiscated or moved away, the menu is cleared and closed immediately so no ghost items survive
   - Closing, quitting, being kicked, dying, changing worlds, using portals and plugin shutdown all perform a final write and remove the session marker, leaving no plugin data on the item
   - Session markers left behind by a crash are detected and cleaned on the next open or with `/yuishulker clean`
+- **Smooth quality-of-life touches**
+  - Boxes opened from your ender chest automatically return to the ender chest when closed manually
+  - Right-click an empty player or ender chest slot while holding a shulker box on the cursor to atomically extract its first non-empty item (empty boxes fall back to normal placement)
+  - Right-click shulker boxes in your own bottom inventory even while viewing vanilla containers or workstations (chests, barrels, crafting tables, furnaces, anvils, merchants, etc.), while automatically skipping third-party plugin GUIs and shared top containers
 - **Lossless AxShulkers migration**: legacy tags such as `AxShulkers-UUID` are stripped on open while contents, names, enchantments and all other vanilla data are kept
 - **Observability**: `/yuishulker status` shows active sessions, total opens and blocked attempts
 
@@ -29,10 +33,11 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
 | Method | Action | Config | Permission |
 | --- | --- | --- | --- |
 | Hand | Right-click the air while holding a shulker box in either hand | `opening.from-hand` | `yuishulker.open.hand` |
-| Inventory | Right-click a shulker box with an empty cursor in your own inventory | `opening.from-inventory` | `yuishulker.open.inventory` |
-| Ender chest | Right-click a shulker box with an empty cursor in your own ender chest | `opening.from-enderchest` | `yuishulker.open.enderchest` |
+| Inventory | Right-click a shulker box in your own inventory, including the bottom inventory while using vanilla containers/workstations | `opening.from-inventory` / `opening.from-vanilla-containers` | `yuishulker.open.inventory` |
+| Ender chest | Right-click a shulker box with an empty cursor in your own ender chest (auto-returns on manual close) | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
+| Cursor quick extract | Right-click an empty player or ender chest slot while holding a shulker box on the cursor to extract the first non-empty item | `opening.cursor-quick-extract` | `yuishulker.open.*` + `yuishulker.modify` |
 
-Shulker boxes can never be opened from chests, barrels, hoppers, merchants or other plugin menus, which removes shared-container races and scams at the root. Stacked shulker boxes must be split before opening.
+Shulker boxes stored inside shared top containers (chests, barrels, hoppers, etc.) and custom third-party plugin menus are never opened directly, removing shared-container races and scams at the root. Stacked shulker boxes must be split before opening.
 
 ## Commands
 
@@ -73,7 +78,10 @@ See the fully commented [`config.yml`](src/main/resources/config.yml). Apply cha
 | `opening.from-hand` | `true` | Open by right-clicking the air |
 | `opening.hand-require-sneak` | `false` | Require sneaking for hand opening |
 | `opening.from-inventory` | `true` | Open from inventory |
+| `opening.from-vanilla-containers` | `true` | Allow operating shulker boxes in your own bottom inventory while viewing vanilla containers/workstations |
 | `opening.from-enderchest` | `true` | Open from ender chest |
+| `opening.return-to-enderchest` | `true` | Automatically return to the ender chest after manually closing a box opened from it |
+| `opening.cursor-quick-extract` | `true` | Right-click an empty slot with a cursor shulker box to extract its first non-empty item |
 | `opening.allow-in-creative` | `true` | Allow in creative mode |
 | `opening.cooldown-ms` | `0` | Opening cooldown in milliseconds |
 | `sounds.open` / `sounds.close` | vanilla shulker sounds | Leave empty to disable |

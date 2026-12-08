@@ -55,6 +55,7 @@ class ShulkerSession(
     val token: String,
     anchor: Anchor,
     val readOnly: Boolean,
+    val source: OpenSource = OpenSource.HAND,
 ) {
     @Volatile
     var anchor: Anchor = anchor

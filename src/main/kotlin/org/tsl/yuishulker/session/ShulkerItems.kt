@@ -16,7 +16,11 @@ import org.tsl.yuishulker.plainText
 class ShulkerItems(val tokenKey: NamespacedKey) {
 
     fun isShulker(item: ItemStack?): Boolean =
-        item != null && !item.isEmpty && Tag.SHULKER_BOXES.isTagged(item.type)
+        item != null && !item.isEmpty && isPortableShulker(Tag.SHULKER_BOXES.isTagged(item.type), isEquippable(item))
+
+    /** 过滤带原版可穿戴组件（`equippable`）的潜影盒材质物品（如外观融合头盔、装饰帽），避免误开与拆解吞物。 */
+    private fun isEquippable(item: ItemStack): Boolean =
+        item.hasItemMeta() && item.itemMeta?.hasEquippable() == true
 
     fun tokenOf(item: ItemStack?): String? {
         if (item == null || item.isEmpty) return null
@@ -87,6 +91,9 @@ class ShulkerItems(val tokenKey: NamespacedKey) {
     companion object {
         const val SIZE = 27
         private const val MAX_BUNDLE_DEPTH = 8
+
+        internal fun isPortableShulker(taggedShulker: Boolean, equippable: Boolean): Boolean =
+            taggedShulker && !equippable
     }
 }
 
