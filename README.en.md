@@ -15,7 +15,8 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
   - Closing, quitting, being kicked, dying, changing worlds, using portals and plugin shutdown all perform a final write and remove the session marker, leaving no plugin data on the item
   - Session markers left behind by a crash are detected and cleaned on the next open or with `/yuishulker clean`
 - **Smooth quality-of-life touches**
-  - Boxes opened from your ender chest automatically return to the ender chest when closed manually
+  - Right-click another shulker box in your own bottom inventory while a box is already open to seamlessly switch without closing the screen first
+  - Optional auto-return to your ender chest after manually closing a box opened from it (off by default)
   - Right-click an empty player or ender chest slot while holding a shulker box on the cursor to atomically extract its first non-empty item (empty boxes fall back to normal placement)
   - Right-click shulker boxes in your own bottom inventory even while viewing vanilla containers or workstations (chests, barrels, crafting tables, furnaces, anvils, merchants, etc.), while automatically skipping third-party plugin GUIs and shared top containers
   - Built-in **Quick Shulker** client mod protocol support: open held or hovered shulker boxes via keybind, seamlessly switch to another box in your inventory, and press again on the active box to close and return to your inventory (shulker boxes only, zero NMS)
@@ -34,8 +35,8 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
 | Method | Action | Config | Permission |
 | --- | --- | --- | --- |
 | Hand | Right-click the air while holding a shulker box in either hand | `opening.from-hand` | `yuishulker.open.hand` |
-| Inventory | Right-click a shulker box in your own inventory, including the bottom inventory while using vanilla containers/workstations | `opening.from-inventory` / `opening.from-vanilla-containers` | `yuishulker.open.inventory` |
-| Ender chest | Right-click a shulker box with an empty cursor in your own ender chest (auto-returns on manual close) | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
+| Inventory | Right-click a shulker box in your own inventory, including while another box or a vanilla container/workstation is open (seamless box switching) | `opening.from-inventory` / `opening.from-vanilla-containers` | `yuishulker.open.inventory` |
+| Ender chest | Right-click a shulker box with an empty cursor in your own ender chest (optional auto-return on manual close) | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
 | Cursor quick extract | Right-click an empty player or ender chest slot while holding a shulker box on the cursor to extract the first non-empty item | `opening.cursor-quick-extract` | `yuishulker.open.*` + `yuishulker.modify` |
 | Quick Shulker keybind | With the Quick Shulker client mod, press your keybind while holding or hovering a shulker box to open/switch, or press again on the active box to close back to inventory | `opening.quickshulker-protocol` | `yuishulker.open.*` |
 
@@ -82,7 +83,7 @@ See the fully commented [`config.yml`](src/main/resources/config.yml). Apply cha
 | `opening.from-inventory` | `true` | Open from inventory |
 | `opening.from-vanilla-containers` | `true` | Allow operating shulker boxes in your own bottom inventory while viewing vanilla containers/workstations |
 | `opening.from-enderchest` | `true` | Open from ender chest |
-| `opening.return-to-enderchest` | `true` | Automatically return to the ender chest after manually closing a box opened from it |
+| `opening.return-to-enderchest` | `false` | Automatically return to the ender chest after manually closing a box opened from it |
 | `opening.cursor-quick-extract` | `true` | Right-click an empty slot with a cursor shulker box to extract its first non-empty item |
 | `opening.quickshulker-protocol` | `true` | Compatibility with the Quick Shulker client mod protocol (shulker boxes only) |
 | `opening.allow-in-creative` | `true` | Allow in creative mode |

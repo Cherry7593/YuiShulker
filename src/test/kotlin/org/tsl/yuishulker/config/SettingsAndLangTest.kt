@@ -32,7 +32,7 @@ class SettingsAndLangTest {
         assertTrue(settings.enabled)
         assertEquals("zh_CN", settings.language)
         assertTrue(settings.opening.fromHand && settings.opening.fromInventory && settings.opening.fromEnderChest)
-        assertTrue(settings.opening.returnToEnderChest)
+        assertFalse(settings.opening.returnToEnderChest)
         assertTrue(settings.opening.cursorQuickExtract)
         assertTrue(settings.opening.quickShulkerProtocol)
         assertFalse(settings.opening.handRequireSneak)

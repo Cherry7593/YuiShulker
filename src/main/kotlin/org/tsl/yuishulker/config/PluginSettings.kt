@@ -22,7 +22,7 @@ data class PluginSettings(
         val fromInventory: Boolean = true,
         val fromVanillaContainers: Boolean = true,
         val fromEnderChest: Boolean = true,
-        val returnToEnderChest: Boolean = true,
+        val returnToEnderChest: Boolean = false,
         val cursorQuickExtract: Boolean = true,
         val quickShulkerProtocol: Boolean = true,
         val allowInCreative: Boolean = true,

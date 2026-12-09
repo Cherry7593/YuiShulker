@@ -59,11 +59,7 @@ class QuickShulkerProtocol(private val plugin: YuiShulkerPlugin) : PluginMessage
                 sendOpenInventory(player)
                 return
             }
-            val target = player.inventory.getItem(invSlot)
-            if (!service.items.isShulker(target)) return
-            if (!service.canUseSource(player, OpenSource.INVENTORY)) return
-            service.closeSession(player, playSound = false)
-            service.open(player, anchor, OpenSource.INVENTORY)
+            service.switchNow(player, anchor, OpenSource.INVENTORY)
             return
         }
 

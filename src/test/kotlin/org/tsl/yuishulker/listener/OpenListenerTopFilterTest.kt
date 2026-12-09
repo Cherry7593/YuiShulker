@@ -55,4 +55,22 @@ class OpenListenerTopFilterTest {
         assertTrue(OpenListener.isAllowedVanillaTop("FURNACE", hasLocation = true, isNullHolder = false, isVanillaHolder = true))
         assertTrue(OpenListener.isAllowedVanillaTop("CRAFTER", hasLocation = true, isNullHolder = false, isVanillaHolder = true))
     }
+
+    @Test
+    fun `allows right click switching only for another single shulker in player inventory`() {
+        assertTrue(
+            OpenListener.canSwitchFromSessionClick(
+                isOwnSessionTop = true,
+                clickedIsPlayerInventory = true,
+                itemAmount = 1,
+                sameAnchor = false,
+                canUseInventorySource = true,
+            ),
+        )
+        assertFalse(OpenListener.canSwitchFromSessionClick(false, true, 1, false, true))
+        assertFalse(OpenListener.canSwitchFromSessionClick(true, false, 1, false, true))
+        assertFalse(OpenListener.canSwitchFromSessionClick(true, true, 2, false, true))
+        assertFalse(OpenListener.canSwitchFromSessionClick(true, true, 1, true, true))
+        assertFalse(OpenListener.canSwitchFromSessionClick(true, true, 1, false, false))
+    }
 }

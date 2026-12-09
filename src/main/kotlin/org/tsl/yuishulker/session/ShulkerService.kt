@@ -106,6 +106,24 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         player.scheduler.run(plugin, { _ -> open(player, anchor, source) }, null)
     }
 
+    /** 在已打开便携潜影盒时，延后一 tick 先安全保存并关闭旧会话，再打开目标潜影盒。 */
+    fun scheduleSwitch(player: Player, target: Anchor, source: OpenSource) {
+        player.scheduler.run(plugin, { _ -> switchNow(player, target, source) }, null)
+    }
+
+    /** 玩家线程内立即切换潜影盒：先校验目标有效，再关闭旧盒并打开新盒。 */
+    fun switchNow(player: Player, target: Anchor, source: OpenSource): Boolean {
+        if (!player.isOnline || player.isDead || !canUseSource(player, source)) return false
+        val item = container(player, target.type).getItem(target.slot)
+        if (!items.isShulker(item) || item!!.amount != 1) return false
+        val current = registry.get(player.uniqueId)
+        if (current != null) {
+            if (current.session.anchor == target) return false
+            closeSession(player, playSound = false)
+        }
+        return open(player, target, source)
+    }
+
     fun open(player: Player, anchor: Anchor, source: OpenSource): Boolean {
         val s = settings
         if (!player.isOnline || !canUseSource(player, source)) return false

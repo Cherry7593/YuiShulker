@@ -24,8 +24,8 @@ opening:
   from-vanilla-containers: true
   # 在自己的末影箱界面里空手右键潜影盒打开，权限 yuishulker.open.enderchest
   from-enderchest: true
-  # 从末影箱打开的潜影盒在玩家手动关闭后，自动切回末影箱界面
-  return-to-enderchest: true
+  # 从末影箱打开的潜影盒在玩家手动关闭后，是否自动切回末影箱界面（默认关闭，退出直接回到游戏画面）
+  return-to-enderchest: false
   # 光标拿着潜影盒右键自己背包或末影箱空槽位时，直接取出盒内第一个非空物品；空盒自动保持原版放入
   cursor-quick-extract: true
   # 兼容 Quick Shulker 客户端 Mod 协议（快捷键开潜影盒、再按关闭并切回背包，仅响应潜影盒）

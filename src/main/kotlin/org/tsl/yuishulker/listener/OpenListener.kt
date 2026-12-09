@@ -16,6 +16,7 @@ import org.bukkit.inventory.BlockInventoryHolder
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryHolder
+import org.bukkit.inventory.PlayerInventory
 import org.tsl.yuishulker.Permissions
 import org.tsl.yuishulker.YuiShulkerPlugin
 import org.tsl.yuishulker.core.Anchor
@@ -80,9 +81,26 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
         if (!service.items.isShulker(current)) return
         if (!cursor.isEmpty) return
 
+        val currentSession = service.registry.get(player.uniqueId)
+        if (currentSession != null) {
+            val targetAnchor = Anchor.playerInventory(event.slot)
+            if (
+                canSwitchFromSessionClick(
+                    isOwnSessionTop = event.view.topInventory.getHolder(false) === currentSession,
+                    clickedIsPlayerInventory = clicked is PlayerInventory,
+                    itemAmount = current?.amount ?: 0,
+                    sameAnchor = targetAnchor == currentSession.session.anchor,
+                    canUseInventorySource = service.canUseSource(player, OpenSource.INVENTORY),
+                )
+            ) {
+                event.isCancelled = true
+                service.scheduleSwitch(player, targetAnchor, OpenSource.INVENTORY)
+            }
+            return
+        }
+
         val (anchor, source) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
         if (!service.canUseSource(player, source)) return
-        if (service.registry.has(player.uniqueId)) return
 
         event.isCancelled = true
         // 点击事件内不能直接切换界面，延后到玩家线程的下一 tick 并在届时重新校验物品
@@ -198,6 +216,18 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             }
             return false
         }
+
+        internal fun canSwitchFromSessionClick(
+            isOwnSessionTop: Boolean,
+            clickedIsPlayerInventory: Boolean,
+            itemAmount: Int,
+            sameAnchor: Boolean,
+            canUseInventorySource: Boolean,
+        ): Boolean = isOwnSessionTop &&
+            clickedIsPlayerInventory &&
+            itemAmount == 1 &&
+            !sameAnchor &&
+            canUseInventorySource
 
         private fun isVanillaHolder(holder: InventoryHolder?): Boolean =
             holder is BlockInventoryHolder || holder is DoubleChest || holder is Entity

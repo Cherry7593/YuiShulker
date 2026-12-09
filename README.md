@@ -15,7 +15,8 @@
   - 关闭、退出、被踢、死亡、换世界、穿越传送门、插件卸载时都会最终写回并移除会话标记，潜影盒上不留任何插件数据
   - 崩服残留的会话标记会在下次打开或 `/yuishulker clean` 时自动识别并清理
 - **顺手交互体验**
-  - 从末影箱打开的潜影盒在手动关闭后自动切回末影箱
+  - 打开潜影盒时可直接空手右键下方自己背包里的其他潜影盒无缝切换，无需先退出当前界面
+  - 可选开启从末影箱打开的潜影盒在手动关闭后自动切回末影箱（默认关闭）
   - 光标拿着潜影盒右键自己背包或末影箱的空槽位，直接原子取出盒内首个非空物品（空盒自动保持原版放入）
   - 开着原版容器或工作方块界面（箱子、木桶、工作台、熔炉、铁砧等）时，也能直接右键下方自己背包里的潜影盒打开或快取，同时自动避开第三方插件菜单与共享容器内部潜影盒
   - 原生兼容 **Quick Shulker** 客户端 Mod 协议：支持手持/悬停快捷键开潜影盒、开盒状态下直接切盒、再按关闭并自动切回背包（仅响应潜影盒，零 NMS 跨版本兼容）
@@ -34,8 +35,8 @@
 | 方式 | 操作 | 配置开关 | 权限 |
 | --- | --- | --- | --- |
 | 手持 | 主手或副手拿着潜影盒右键空气 | `opening.from-hand` | `yuishulker.open.hand` |
-| 背包 | 在自己的背包或原版容器/工作方块界面下方自己背包中空手右键潜影盒 | `opening.from-inventory` / `opening.from-vanilla-containers` | `yuishulker.open.inventory` |
-| 末影箱 | 在自己的末影箱界面中空手右键潜影盒（手动关闭后自动切回末影箱） | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
+| 背包 | 在自己的背包、已打开的潜影盒或原版容器/工作方块界面下方自己背包中空手右键潜影盒（支持连续切盒） | `opening.from-inventory` / `opening.from-vanilla-containers` | `yuishulker.open.inventory` |
+| 末影箱 | 在自己的末影箱界面中空手右键潜影盒（可选关闭后自动切回末影箱） | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
 | 光标快取 | 光标拿着潜影盒右键自己背包或末影箱的普通空槽位，直接取出首个非空物品 | `opening.cursor-quick-extract` | `yuishulker.open.*` + `yuishulker.modify` |
 | Quick Shulker 快捷键 | 安装 Quick Shulker 客户端后，手持或悬停背包潜影盒按快捷键开盒/切盒，再按当前盒关闭并切回背包 | `opening.quickshulker-protocol` | `yuishulker.open.*` |
 
@@ -82,7 +83,7 @@
 | `opening.from-inventory` | `true` | 背包内右键打开 |
 | `opening.from-vanilla-containers` | `true` | 开着原版容器/工作方块界面时，允许操作下方自己背包里的潜影盒 |
 | `opening.from-enderchest` | `true` | 末影箱内右键打开 |
-| `opening.return-to-enderchest` | `true` | 从末影箱打开的潜影盒手动关闭后自动切回末影箱 |
+| `opening.return-to-enderchest` | `false` | 从末影箱打开的潜影盒手动关闭后是否自动切回末影箱 |
 | `opening.cursor-quick-extract` | `true` | 光标持盒右键空槽位直接取出首个非空物品 |
 | `opening.quickshulker-protocol` | `true` | 兼容 Quick Shulker 客户端 Mod 协议（仅响应潜影盒） |
 | `opening.allow-in-creative` | `true` | 创造模式是否可用 |
