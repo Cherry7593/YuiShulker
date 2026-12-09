@@ -3,6 +3,7 @@ package org.tsl.yuishulker.session
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.sound.Sound
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.entity.Player
@@ -38,8 +39,16 @@ import org.tsl.yuishulker.legacy.LegacyTagCleaner
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** 会话专属 27 格潜影盒容器，外部插件与漏斗无法访问。 */
-class ShulkerInventoryHolder(override val session: ShulkerSession, title: Component) : InventoryHolder, SessionHandle {
+/** 会话专属 27 格潜影盒容器，外部插件与漏斗无法访问；同窗口切盒时原地更新会话与标题，避免客户端重置光标。 */
+class ShulkerInventoryHolder(session: ShulkerSession, title: Component) : InventoryHolder, SessionHandle {
+    @Volatile
+    override var session: ShulkerSession = session
+        internal set
+
+    @Volatile
+    var title: Component = title
+        internal set
+
     val playerId: UUID get() = session.playerId
     val sessionId: UUID get() = session.sessionId
 
@@ -141,17 +150,70 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         player.scheduler.run(plugin, { _ -> switchNow(player, target, source) }, null)
     }
 
-    /** 玩家线程内立即切换潜影盒：先校验目标有效，再关闭旧盒并打开新盒。 */
+    /**
+     * 玩家线程内立即切换潜影盒：
+     * 若玩家当前正查看自己的便携潜影盒界面，直接复用同一 27 格容器原地保存旧盒并加载新盒，
+     * 不发送关闭容器包，避免客户端把鼠标光标强制拉回屏幕正中央。
+     */
     fun switchNow(player: Player, target: Anchor, source: OpenSource): Boolean {
         if (!player.isOnline || player.isDead || !canUseSource(player, source)) return false
-        val item = container(player, target.type)?.getItem(target.slot)
-        if (!items.isShulker(item) || item!!.amount != 1) return false
-        val current = registry.get(player.uniqueId)
-        if (current != null) {
-            if (current.session.anchor == target) return false
+        val targetContainer = container(player, target.type) ?: return false
+        val original = targetContainer.getItem(target.slot)
+        val current = registry.get(player.uniqueId) ?: return open(player, target, source)
+        if (current.session.anchor == target) return false
+
+        val now = System.currentTimeMillis()
+        if (!checkAndNotifyOpen(player, items.facts(original), now, ignoreOpenSession = true)) return false
+        if (original == null) return false
+
+        val view = player.openInventory
+        if (view.topInventory.getHolder(false) !== current) {
             closeSession(player, playSound = false)
+            return open(player, target, source)
         }
-        return open(player, target, source)
+
+        // 先安全保存并注销旧会话，但不调用 closeInventory，保持客户端当前界面开启
+        val finishOutcome = finish(player, current, playSound = false)
+        if (finishOutcome != WritebackOutcome.WRITTEN) {
+            if (player.openInventory.topInventory.getHolder(false) === current) player.closeInventory()
+            return false
+        }
+
+        val fresh = targetContainer.getItem(target.slot)
+        if (fresh == null || !items.isShulker(fresh) || fresh.amount != 1) {
+            if (player.openInventory.topInventory.getHolder(false) === current) player.closeInventory()
+            return false
+        }
+        var item = fresh.clone()
+        items.removeToken(item)
+        if (settings.migration.cleanLegacyTags) legacy.clean(item)?.let { item = it }
+
+        val sessionId = UUID.randomUUID()
+        val token = SessionToken(bootId, sessionId).encode()
+        val readOnly = !player.hasPermission(Permissions.MODIFY)
+        val newSession = ShulkerSession(player.uniqueId, sessionId, token, target, readOnly, source)
+        val oldTitle = current.title
+        val newTitle = items.customTitle(item) ?: messages.text("shulker-title")
+
+        current.session = newSession
+        current.title = newTitle
+        if (!registry.tryRegister(current)) {
+            if (player.openInventory.topInventory.getHolder(false) === current) player.closeInventory()
+            return false
+        }
+
+        items.setToken(item, token)
+        targetContainer.setItem(target.slot, item)
+        current.inventory.setContents(items.readContents(item))
+        cooldowns.mark(player.uniqueId, now)
+        stats.opens.incrementAndGet()
+
+        if (newTitle != oldTitle) {
+            updateViewTitle(view, newTitle)
+        }
+        playSound(player, settings.sounds.open)
+        if (readOnly) messages.actionBar(player, "player.read-only")
+        return true
     }
 
     fun open(player: Player, anchor: Anchor, source: OpenSource): Boolean {
@@ -231,12 +293,17 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         return true
     }
 
-    private fun checkAndNotifyOpen(player: Player, facts: org.tsl.yuishulker.core.ItemFacts?, now: Long): Boolean {
+    private fun checkAndNotifyOpen(
+        player: Player,
+        facts: ItemFacts?,
+        now: Long,
+        ignoreOpenSession: Boolean = false,
+    ): Boolean {
         val s = settings
         val denial = OpenRules.check(
             OpenRequest(
                 item = facts,
-                hasOpenSession = registry.has(player.uniqueId),
+                hasOpenSession = !ignoreOpenSession && registry.has(player.uniqueId),
                 worldBlocked = s.restrictions.blacklistedWorlds.isBlocked(player.world.name) &&
                     !player.hasPermission(Permissions.BYPASS_WORLDS),
                 cooldownRemainingMs = if (player.hasPermission(Permissions.BYPASS_COOLDOWN)) {
@@ -384,7 +451,9 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
             plugin,
             { _ ->
                 session.consumeWrite()
-                if (registry.get(player.uniqueId) === holder) lifecycle.sync(holder, BukkitSessionIo(player, holder))
+                if (registry.get(player.uniqueId) === holder && holder.session === session) {
+                    lifecycle.sync(holder, BukkitSessionIo(player, holder))
+                }
             },
             { session.consumeWrite() },
         )
@@ -420,18 +489,22 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
     /** 最终写回并关闭界面；用于换世界、传送门、移动、踢出与重载。 */
     fun closeSession(player: Player, playSound: Boolean = true): WritebackOutcome {
         val holder = registry.get(player.uniqueId) ?: return WritebackOutcome.SKIPPED
+        val closedSession = holder.session
         val outcome = finish(player, holder, playSound)
-        if (player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory()
+        if (player.openInventory.topInventory.getHolder(false) === holder && holder.session === closedSession) {
+            player.closeInventory()
+        }
         return outcome
     }
 
     /** 死亡：同步写回背包与掉落列表中的同一件潜影盒，并保证掉落物不带令牌。 */
     fun finishOnDeath(player: Player, drops: MutableList<ItemStack>) {
         val holder = registry.get(player.uniqueId) ?: return
-        val token = holder.session.token
+        val closedSession = holder.session
+        val token = closedSession.token
         val dropIndex = drops.indexOfFirst { items.tokenOf(it) == token }
         val outcome = finish(player, holder, playSound = false)
-        val anchor = holder.session.anchor
+        val anchor = closedSession.anchor
         if (outcome == WritebackOutcome.WRITTEN && dropIndex >= 0 && anchor.type == AnchorType.PLAYER_INVENTORY) {
             player.inventory.getItem(anchor.slot)?.takeIf(items::isShulker)?.let { drops[dropIndex] = it.clone() }
         }
@@ -439,7 +512,11 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         // 死亡事件可能被其他插件取消，此时服务端不会关闭界面，延后一 tick 关闭已失效的会话界面
         player.scheduler.run(
             plugin,
-            { _ -> if (player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory() },
+            { _ ->
+                if (player.openInventory.topInventory.getHolder(false) === holder && holder.session === closedSession) {
+                    player.closeInventory()
+                }
+            },
             null,
         )
     }
@@ -522,6 +599,12 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         AnchorType.PREVIEW -> null
     }
 
+    /** Paper 26.2 原地改标题的公开 API 仅有 `setTitle(String)`，不发送关闭包以保持客户端光标位置。 */
+    @Suppress("DEPRECATION")
+    private fun updateViewTitle(view: org.bukkit.inventory.InventoryView, title: Component) {
+        runCatching { view.setTitle(LegacyComponentSerializer.legacySection().serialize(title)) }
+    }
+
     private fun playSound(player: Player, key: String?) {
         if (key == null) return
         val s = settings.sounds
@@ -550,10 +633,15 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         override fun discardGui() = holder.inventory.clear()
 
         override fun closeGui() {
+            val closedSession = holder.session
             // 可能处于点击事件内，延后一 tick 关闭；会话已注销，残留界面的任何点击都会被拦截
             player.scheduler.run(
                 plugin,
-                { _ -> if (player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory() },
+                { _ ->
+                    if (player.openInventory.topInventory.getHolder(false) === holder && holder.session === closedSession) {
+                        player.closeInventory()
+                    }
+                },
                 null,
             )
         }

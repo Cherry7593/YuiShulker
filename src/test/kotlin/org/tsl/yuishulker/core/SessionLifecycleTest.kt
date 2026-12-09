@@ -15,7 +15,7 @@ class SessionLifecycleTest {
         fun facts() = ItemFacts(material, amount, isShulker, token = token)
     }
 
-    private class FakeHandle(override val session: ShulkerSession) : SessionHandle
+    private class FakeHandle(override var session: ShulkerSession) : SessionHandle
 
     private class FakeIo(val container: MutableList<FakeItem?>, val gui: MutableList<String>) : SessionIo {
         var writes = 0
@@ -229,5 +229,41 @@ class SessionLifecycleTest {
         assertTrue(io.gui.isEmpty())
         assertEquals(0, registry.size)
         assertEquals(WritebackOutcome.SKIPPED, lifecycle.finish(handle, io))
+    }
+
+    @Test
+    fun `reusing same handle for in-place switch finishes old box and binds new session cleanly`() {
+        val (handle, io, env) = fixture(anchorSlot = 2)
+        val (registry, stats) = env
+        val lifecycle = SessionLifecycle(registry, stats)
+        val oldSession = handle.session
+
+        // 目标潜影盒在槽位 5
+        val newSessionId = UUID.randomUUID()
+        val newToken = SessionToken(bootId, newSessionId).encode()
+        io.container[5] = FakeItem("BLUE_SHULKER_BOX", token = null, contents = listOf("GOLD_INGOT"))
+
+        // 1. 落盘并注销旧盒（不关窗）
+        assertEquals(WritebackOutcome.WRITTEN, lifecycle.finish(handle, io))
+        assertNull(io.container[2]!!.token)
+        assertEquals(listOf("DIAMOND", "EMERALD"), io.container[2]!!.contents)
+        assertFalse(registry.isLive(oldSession.sessionId))
+        assertEquals(0, io.closes)
+
+        // 2. 原地复用同一句柄绑定新会话
+        val newSession = ShulkerSession(playerId, newSessionId, newToken, Anchor.playerInventory(5), readOnly = false)
+        handle.session = newSession
+        io.container[5]!!.token = newToken
+        io.gui.addAll(listOf("GOLD_INGOT", "NETHERITE_INGOT"))
+        assertTrue(registry.tryRegister(handle))
+        assertTrue(registry.isLive(newSessionId))
+
+        // 3. 新会话正常落盘，旧盒不受影响
+        assertEquals(WritebackOutcome.WRITTEN, lifecycle.finish(handle, io))
+        assertNull(io.container[5]!!.token)
+        assertEquals(listOf("GOLD_INGOT", "NETHERITE_INGOT"), io.container[5]!!.contents)
+        assertEquals(listOf("DIAMOND", "EMERALD"), io.container[2]!!.contents)
+        assertEquals(0, registry.size)
+        assertEquals(0L, stats.blocked.get())
     }
 }
