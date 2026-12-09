@@ -102,8 +102,22 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         return true
     }
 
+    /** 是否允许在真实世界原版共享容器内只读查看潜影盒。 */
+    fun canPeekInContainers(player: Player): Boolean {
+        val s = settings
+        if (!s.enabled || !s.opening.peekInContainers) return false
+        if (!player.hasPermission(Permissions.USE)) return false
+        if (!s.opening.allowInCreative && player.gameMode == GameMode.CREATIVE) return false
+        return true
+    }
+
     fun scheduleOpen(player: Player, anchor: Anchor, source: OpenSource) {
         player.scheduler.run(plugin, { _ -> open(player, anchor, source) }, null)
+    }
+
+    /** 延后一 tick 以纯内存只读快照打开共享容器中的潜影盒，绝不修改或写回原容器。 */
+    fun schedulePeek(player: Player, snapshot: ItemStack) {
+        player.scheduler.run(plugin, { _ -> openPreview(player, snapshot) }, null)
     }
 
     /** 在已打开便携潜影盒时，延后一 tick 先安全保存并关闭旧会话，再打开目标潜影盒。 */
@@ -114,7 +128,7 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
     /** 玩家线程内立即切换潜影盒：先校验目标有效，再关闭旧盒并打开新盒。 */
     fun switchNow(player: Player, target: Anchor, source: OpenSource): Boolean {
         if (!player.isOnline || player.isDead || !canUseSource(player, source)) return false
-        val item = container(player, target.type).getItem(target.slot)
+        val item = container(player, target.type)?.getItem(target.slot)
         if (!items.isShulker(item) || item!!.amount != 1) return false
         val current = registry.get(player.uniqueId)
         if (current != null) {
@@ -128,39 +142,10 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         val s = settings
         if (!player.isOnline || !canUseSource(player, source)) return false
 
-        val container = container(player, anchor.type)
+        val container = container(player, anchor.type) ?: return false
         val original = container.getItem(anchor.slot)
-        val facts = items.facts(original)
         val now = System.currentTimeMillis()
-        val denial = OpenRules.check(
-            OpenRequest(
-                item = facts,
-                hasOpenSession = registry.has(player.uniqueId),
-                worldBlocked = s.restrictions.blacklistedWorlds.isBlocked(player.world.name) &&
-                    !player.hasPermission(Permissions.BYPASS_WORLDS),
-                cooldownRemainingMs = if (player.hasPermission(Permissions.BYPASS_COOLDOWN)) {
-                    0
-                } else {
-                    cooldowns.remainingMs(player.uniqueId, now, s.opening.cooldownMs)
-                },
-                tokenState = tokenState(facts?.token),
-            ),
-        )
-        when (denial) {
-            null -> Unit
-            OpenDenial.ALREADY_OPEN, OpenDenial.NOT_SHULKER -> return false
-            OpenDenial.BLACKLISTED_WORLD -> return false.also { messages.chat(player, "player.blacklisted-world") }
-            OpenDenial.STACKED -> return false.also { messages.chat(player, "player.stacked-shulker") }
-            OpenDenial.COOLDOWN -> return false.also {
-                val remaining = cooldowns.remainingMs(player.uniqueId, now, s.opening.cooldownMs)
-                messages.actionBar(player, "player.cooldown", mapOf("seconds" to CooldownTracker.formatSeconds(remaining)))
-            }
-            OpenDenial.ACTIVE_TOKEN -> return false.also {
-                // 同一启动周期内仍在使用中的令牌出现在另一件物品上，只可能是复制品
-                stats.blocked.incrementAndGet()
-                messages.chat(player, "player.session-invalidated")
-            }
-        }
+        if (!checkAndNotifyOpen(player, items.facts(original), now)) return false
         if (original == null) return false
 
         var item = original.clone()
@@ -190,6 +175,77 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         playSound(player, s.sounds.open)
         if (readOnly) messages.actionBar(player, "player.read-only")
         return true
+    }
+
+    /**
+     * 以纯内存只读模式查看共享容器内的潜影盒：
+     * 不给原物品写令牌、不修改原容器、关闭时零写回，彻底避开多人并发与漏斗冲突。
+     */
+    fun openPreview(player: Player, snapshot: ItemStack): Boolean {
+        val s = settings
+        if (!player.isOnline || !canPeekInContainers(player)) return false
+        val now = System.currentTimeMillis()
+        if (!checkAndNotifyOpen(player, items.facts(snapshot), now)) return false
+
+        val sessionId = UUID.randomUUID()
+        val token = SessionToken(bootId, sessionId).encode()
+        val session = ShulkerSession(
+            playerId = player.uniqueId,
+            sessionId = sessionId,
+            token = token,
+            anchor = Anchor.preview(),
+            readOnly = true,
+            source = OpenSource.INVENTORY,
+        )
+        val title = items.customTitle(snapshot) ?: messages.text("shulker-title")
+        val holder = ShulkerInventoryHolder(session, title)
+        holder.inventory.setContents(items.readContents(snapshot))
+
+        if (!registry.tryRegister(holder)) return false
+        cooldowns.mark(player.uniqueId, now)
+        stats.opens.incrementAndGet()
+
+        val view = player.openInventory(holder.inventory)
+        if (view == null || view.topInventory.getHolder(false) !== holder) {
+            finish(player, holder, playSound = false)
+            return false
+        }
+        playSound(player, s.sounds.open)
+        messages.actionBar(player, "player.read-only")
+        return true
+    }
+
+    private fun checkAndNotifyOpen(player: Player, facts: org.tsl.yuishulker.core.ItemFacts?, now: Long): Boolean {
+        val s = settings
+        val denial = OpenRules.check(
+            OpenRequest(
+                item = facts,
+                hasOpenSession = registry.has(player.uniqueId),
+                worldBlocked = s.restrictions.blacklistedWorlds.isBlocked(player.world.name) &&
+                    !player.hasPermission(Permissions.BYPASS_WORLDS),
+                cooldownRemainingMs = if (player.hasPermission(Permissions.BYPASS_COOLDOWN)) {
+                    0
+                } else {
+                    cooldowns.remainingMs(player.uniqueId, now, s.opening.cooldownMs)
+                },
+                tokenState = tokenState(facts?.token),
+            ),
+        )
+        when (denial) {
+            null -> return true
+            OpenDenial.ALREADY_OPEN, OpenDenial.NOT_SHULKER -> return false
+            OpenDenial.BLACKLISTED_WORLD -> return false.also { messages.chat(player, "player.blacklisted-world") }
+            OpenDenial.STACKED -> return false.also { messages.chat(player, "player.stacked-shulker") }
+            OpenDenial.COOLDOWN -> return false.also {
+                val remaining = cooldowns.remainingMs(player.uniqueId, now, s.opening.cooldownMs)
+                messages.actionBar(player, "player.cooldown", mapOf("seconds" to CooldownTracker.formatSeconds(remaining)))
+            }
+            OpenDenial.ACTIVE_TOKEN -> return false.also {
+                // 同一启动周期内仍在使用中的令牌出现在另一件物品上，只可能是复制品
+                stats.blocked.incrementAndGet()
+                messages.chat(player, "player.session-invalidated")
+            }
+        }
     }
 
     /**
@@ -372,9 +428,10 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         }
     }
 
-    private fun container(player: Player, type: AnchorType): Inventory = when (type) {
+    private fun container(player: Player, type: AnchorType): Inventory? = when (type) {
         AnchorType.PLAYER_INVENTORY -> player.inventory
         AnchorType.ENDER_CHEST -> player.enderChest
+        AnchorType.PREVIEW -> null
     }
 
     private fun playSound(player: Player, key: String?) {
@@ -387,14 +444,14 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         private val player: Player,
         private val holder: ShulkerInventoryHolder,
     ) : SessionIo {
-        private fun container(): Inventory = container(player, holder.session.anchor.type)
+        private fun container(): Inventory? = container(player, holder.session.anchor.type)
 
-        override fun containerSize(): Int = container().size
+        override fun containerSize(): Int = container()?.size ?: 0
 
-        override fun factsAt(slot: Int) = items.facts(container().getItem(slot))
+        override fun factsAt(slot: Int) = items.facts(container()?.getItem(slot))
 
         override fun writeContents(slot: Int, stripToken: Boolean) {
-            val target = container()
+            val target = container() ?: return
             val current = target.getItem(slot) ?: return
             val updated = current.clone()
             items.writeContents(updated, holder.inventory.contents)

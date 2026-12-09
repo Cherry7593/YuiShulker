@@ -73,4 +73,23 @@ class OpenListenerTopFilterTest {
         assertFalse(OpenListener.canSwitchFromSessionClick(true, true, 1, true, true))
         assertFalse(OpenListener.canSwitchFromSessionClick(true, true, 1, false, false))
     }
+
+    @Test
+    fun `allows container peek only for real world shared containers`() {
+        for (type in listOf("CHEST", "BARREL", "SHULKER_BOX", "DISPENSER", "DROPPER", "HOPPER")) {
+            assertTrue(OpenListener.isAllowedWorldContainerTop(type, hasLocation = true, isVanillaHolder = true))
+            assertFalse(OpenListener.isAllowedWorldContainerTop(type, hasLocation = false, isVanillaHolder = true))
+            assertFalse(OpenListener.isAllowedWorldContainerTop(type, hasLocation = true, isVanillaHolder = false))
+        }
+        assertFalse(
+            OpenListener.isAllowedWorldContainerTop(
+                "SHULKER_BOX",
+                hasLocation = true,
+                isVanillaHolder = true,
+                isShulkerSession = true,
+            ),
+        )
+        assertFalse(OpenListener.isAllowedWorldContainerTop("WORKBENCH", hasLocation = true, isVanillaHolder = true))
+        assertFalse(OpenListener.isAllowedWorldContainerTop("ENDER_CHEST", hasLocation = true, isVanillaHolder = true))
+    }
 }

@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "org.tsl.yuishulker"
-version = "0.1.2"
+version = "0.2.0"
 base.archivesName = "YuiShulker"
 
 kotlin {

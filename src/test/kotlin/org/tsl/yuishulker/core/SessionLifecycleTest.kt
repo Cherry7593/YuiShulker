@@ -207,4 +207,27 @@ class SessionLifecycleTest {
         assertEquals(OpenDenial.ACTIVE_TOKEN, OpenRules.check(OpenRequest(box, tokenState = TokenState.ACTIVE)))
         assertNull(OpenRules.check(OpenRequest(box, tokenState = TokenState.STALE)), "残留令牌应自愈而不是拒绝")
     }
+
+    @Test
+    fun `preview session never writes back and closes cleanly`() {
+        val sessionId = UUID.randomUUID()
+        val token = SessionToken(bootId, sessionId).encode()
+        val session = ShulkerSession(playerId, sessionId, token, Anchor.preview(), readOnly = true)
+        val io = FakeIo(mutableListOf(), mutableListOf("DIAMOND", "EMERALD"))
+        val registry = SessionRegistry<FakeHandle>()
+        val stats = RuntimeStats()
+        val handle = FakeHandle(session)
+        assertTrue(registry.tryRegister(handle))
+        val lifecycle = SessionLifecycle(registry, stats)
+
+        assertTrue(lifecycle.validate(handle, io))
+        assertEquals(WritebackOutcome.SKIPPED, lifecycle.sync(handle, io))
+        assertEquals(WritebackOutcome.WRITTEN, lifecycle.finish(handle, io))
+        assertEquals(0, io.writes)
+        assertEquals(0, io.invalidations)
+        assertEquals(0L, stats.blocked.get())
+        assertTrue(io.gui.isEmpty())
+        assertEquals(0, registry.size)
+        assertEquals(WritebackOutcome.SKIPPED, lifecycle.finish(handle, io))
+    }
 }

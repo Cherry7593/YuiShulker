@@ -21,8 +21,8 @@ data class ItemFacts(
     val contained: List<ItemFacts> = emptyList(),
 )
 
-/** 会话锚定的容器类型。 */
-enum class AnchorType { PLAYER_INVENTORY, ENDER_CHEST }
+/** 会话锚定的容器类型；`PREVIEW` 表示箱内只读快照，不写回任何容器。 */
+enum class AnchorType { PLAYER_INVENTORY, ENDER_CHEST, PREVIEW }
 
 /**
  * 锚定位置：`PLAYER_INVENTORY` 使用 `PlayerInventory` 下标（0-35 背包、36-39 盔甲、40 副手），
@@ -34,6 +34,7 @@ data class Anchor(val type: AnchorType, val slot: Int) {
 
         fun playerInventory(slot: Int) = Anchor(AnchorType.PLAYER_INVENTORY, slot)
         fun enderChest(slot: Int) = Anchor(AnchorType.ENDER_CHEST, slot)
+        fun preview() = Anchor(AnchorType.PREVIEW, -1)
     }
 }
 

@@ -99,6 +99,14 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             return
         }
 
+        if (clicked == event.view.topInventory && isAllowedWorldContainerTop(event.view.topInventory)) {
+            if (current != null && service.canPeekInContainers(player)) {
+                event.isCancelled = true
+                service.schedulePeek(player, current.clone())
+            }
+            return
+        }
+
         val (anchor, source) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
         if (!service.canUseSource(player, source)) return
 
@@ -188,6 +196,26 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             "MERCHANT",
             "LECTERN",
         )
+
+        internal fun isAllowedWorldContainerTop(top: Inventory): Boolean {
+            val holder = top.holder
+            return isAllowedWorldContainerTop(
+                typeName = top.type.name,
+                hasLocation = top.location != null,
+                isVanillaHolder = isVanillaHolder(holder),
+                isShulkerSession = holder is ShulkerInventoryHolder,
+            )
+        }
+
+        internal fun isAllowedWorldContainerTop(
+            typeName: String,
+            hasLocation: Boolean,
+            isVanillaHolder: Boolean,
+            isShulkerSession: Boolean = false,
+        ): Boolean = !isShulkerSession &&
+            typeName in WORLD_BOUND_CONTAINERS &&
+            hasLocation &&
+            isVanillaHolder
 
         internal fun isAllowedVanillaTop(top: Inventory): Boolean {
             val holder = top.holder

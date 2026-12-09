@@ -21,6 +21,7 @@ data class PluginSettings(
         val handRequireSneak: Boolean = false,
         val fromInventory: Boolean = true,
         val fromVanillaContainers: Boolean = true,
+        val peekInContainers: Boolean = true,
         val fromEnderChest: Boolean = true,
         val returnToEnderChest: Boolean = false,
         val cursorQuickExtract: Boolean = true,
@@ -77,6 +78,10 @@ data class PluginSettings(
                     fromVanillaContainers = config.getBoolean(
                         "opening.from-vanilla-containers",
                         openingDefaults.fromVanillaContainers,
+                    ),
+                    peekInContainers = config.getBoolean(
+                        "opening.peek-in-containers",
+                        openingDefaults.peekInContainers,
                     ),
                     fromEnderChest = config.getBoolean("opening.from-enderchest", openingDefaults.fromEnderChest),
                     returnToEnderChest = config.getBoolean("opening.return-to-enderchest", openingDefaults.returnToEnderChest),

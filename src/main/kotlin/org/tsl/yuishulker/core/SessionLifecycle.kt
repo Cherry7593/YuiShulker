@@ -80,6 +80,7 @@ class SessionLifecycle<H : SessionHandle>(
 
     fun validate(handle: H, io: SessionIo): Boolean {
         if (handle.session.isClosed) return false
+        if (handle.session.anchor.type == AnchorType.PREVIEW) return true
         if (locate(handle.session, io) != null) return true
         failClose(handle, io)
         return false
@@ -87,7 +88,7 @@ class SessionLifecycle<H : SessionHandle>(
 
     fun sync(handle: H, io: SessionIo): WritebackOutcome {
         val session = handle.session
-        if (session.isClosed) return WritebackOutcome.SKIPPED
+        if (session.isClosed || session.anchor.type == AnchorType.PREVIEW) return WritebackOutcome.SKIPPED
         val slot = locate(session, io) ?: return failClose(handle, io)
         io.writeContents(slot, stripToken = false)
         return WritebackOutcome.WRITTEN
@@ -96,6 +97,14 @@ class SessionLifecycle<H : SessionHandle>(
     fun finish(handle: H, io: SessionIo): WritebackOutcome {
         val session = handle.session
         if (!session.tryClose()) return WritebackOutcome.SKIPPED
+        if (session.anchor.type == AnchorType.PREVIEW) {
+            try {
+                io.discardGui()
+            } finally {
+                registry.remove(handle)
+            }
+            return WritebackOutcome.WRITTEN
+        }
         val outcome = try {
             val slot = locate(session, io)
             if (slot != null) {
