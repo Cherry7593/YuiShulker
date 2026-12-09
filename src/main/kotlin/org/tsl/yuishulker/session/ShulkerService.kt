@@ -15,9 +15,11 @@ import org.tsl.yuishulker.YuiShulkerPlugin
 import org.tsl.yuishulker.config.PluginSettings
 import org.tsl.yuishulker.core.Anchor
 import org.tsl.yuishulker.core.AnchorType
+import org.tsl.yuishulker.core.ClickGuard
 import org.tsl.yuishulker.core.CooldownTracker
 import org.tsl.yuishulker.core.DenyReason
 import org.tsl.yuishulker.core.GuardContext
+import org.tsl.yuishulker.core.ItemFacts
 import org.tsl.yuishulker.core.OpenDenial
 import org.tsl.yuishulker.core.OpenRequest
 import org.tsl.yuishulker.core.OpenRules
@@ -49,6 +51,20 @@ class ShulkerInventoryHolder(override val session: ShulkerSession, title: Compon
 enum class CleanResult { NO_SHULKER, CLEANED, ALREADY_CLEAN }
 
 data class QuickExtractResult(val updatedCursor: ItemStack, val extractedItem: ItemStack)
+
+sealed interface QuickInsertResult {
+    data class Inserted(val updatedShulker: ItemStack, val remainingItem: ItemStack?) : QuickInsertResult
+    data object Full : QuickInsertResult
+    data class Denied(val reason: DenyReason) : QuickInsertResult
+}
+
+internal data class QuickSlotState(val compatible: Boolean, val amount: Int, val maxStack: Int)
+
+internal data class QuickSlotDelta(val slot: Int, val added: Int, val isNewSlot: Boolean)
+
+internal data class QuickInsertPlan(val deltas: List<QuickSlotDelta>, val remaining: Int) {
+    val inserted: Boolean get() = deltas.isNotEmpty()
+}
 
 /**
  * 会话编排：打开、实时写回、失败即关与幂等关闭。
@@ -287,6 +303,78 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         return QuickExtractResult(updatedCursor = updatedCursor, extractedItem = extracted)
     }
 
+    /**
+     * 双向快捷塞物：支持「光标拿潜影盒右键非空槽位」与「光标拿普通物品右键潜影盒槽位」。
+     * 不满足开关/权限/单堆条件，或目标本身也是潜影盒时返回 `null`，调用方回退原版交互。
+     */
+    fun quickInsert(player: Player, shulker: ItemStack, incoming: ItemStack, source: OpenSource): QuickInsertResult? {
+        val s = settings
+        val shulkerFacts = items.facts(shulker)
+        val incomingFacts = items.facts(incoming)
+        val worldBlocked = s.restrictions.blacklistedWorlds.isBlocked(player.world.name) &&
+            !player.hasPermission(Permissions.BYPASS_WORLDS)
+        if (
+            !canCursorQuickInsert(
+                settings = s,
+                canUseSource = canUseSource(player, source),
+                canModify = player.hasPermission(Permissions.MODIFY),
+                worldBlocked = worldBlocked,
+                hasOpenSession = registry.has(player.uniqueId),
+                shulker = shulkerFacts,
+                shulkerTokenState = tokenState(shulkerFacts?.token),
+                incoming = incomingFacts,
+                incomingTokenState = tokenState(incomingFacts?.token),
+            )
+        ) {
+            return null
+        }
+
+        val denyReason = ClickGuard.evaluateIncomingItem(
+            item = incomingFacts,
+            blacklist = s.restrictions.blacklistedItems,
+            bypassBlacklist = player.hasPermission(Permissions.BYPASS_BLACKLIST),
+        )
+        if (denyReason != null) {
+            stats.blocked.incrementAndGet()
+            return QuickInsertResult.Denied(denyReason)
+        }
+
+        val contents = items.readContents(shulker)
+        val slotStates = contents.map { slot ->
+            if (slot == null || slot.isEmpty) {
+                null
+            } else {
+                QuickSlotState(
+                    compatible = slot.isSimilar(incoming),
+                    amount = slot.amount,
+                    maxStack = slot.maxStackSize,
+                )
+            }
+        }
+        val plan = planQuickInsert(slotStates, incoming.amount, incoming.maxStackSize)
+        if (!plan.inserted) {
+            if (s.sounds.open != null) playSound(player, QUICK_INSERT_FAIL_SOUND)
+            return QuickInsertResult.Full
+        }
+
+        for (delta in plan.deltas) {
+            if (delta.isNewSlot) {
+                contents[delta.slot] = incoming.clone().apply { amount = delta.added }
+            } else {
+                contents[delta.slot]!!.amount += delta.added
+            }
+        }
+
+        var updatedShulker = shulker.clone()
+        items.removeToken(updatedShulker)
+        if (s.migration.cleanLegacyTags) legacy.clean(updatedShulker)?.let { updatedShulker = it }
+        items.writeContents(updatedShulker, contents)
+
+        val remainingItem = if (plan.remaining > 0) incoming.clone().apply { amount = plan.remaining } else null
+        if (s.sounds.open != null) playSound(player, QUICK_INSERT_SOUND)
+        return QuickInsertResult.Inserted(updatedShulker = updatedShulker, remainingItem = remainingItem)
+    }
+
     // ---- 写回与关闭 ----
 
     fun scheduleWrite(player: Player, holder: ShulkerInventoryHolder) {
@@ -477,6 +565,8 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
 
     companion object {
         private const val QUICK_EXTRACT_SOUND = "minecraft:item.bundle.remove_one"
+        private const val QUICK_INSERT_SOUND = "minecraft:item.bundle.insert"
+        private const val QUICK_INSERT_FAIL_SOUND = "minecraft:item.bundle.insert_fail"
 
         internal fun shouldReturnToEnderChest(settings: PluginSettings, source: OpenSource): Boolean =
             settings.enabled && settings.opening.fromEnderChest && settings.opening.returnToEnderChest &&
@@ -488,7 +578,7 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
             canModify: Boolean,
             worldBlocked: Boolean,
             hasOpenSession: Boolean,
-            cursor: org.tsl.yuishulker.core.ItemFacts?,
+            cursor: ItemFacts?,
             tokenState: TokenState,
         ): Boolean = settings.enabled &&
             settings.opening.cursorQuickExtract &&
@@ -500,5 +590,61 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
             cursor.isShulker &&
             cursor.amount == 1 &&
             tokenState != TokenState.ACTIVE
+
+        internal fun canCursorQuickInsert(
+            settings: PluginSettings,
+            canUseSource: Boolean,
+            canModify: Boolean,
+            worldBlocked: Boolean,
+            hasOpenSession: Boolean,
+            shulker: ItemFacts?,
+            shulkerTokenState: TokenState,
+            incoming: ItemFacts?,
+            incomingTokenState: TokenState,
+        ): Boolean = settings.enabled &&
+            settings.opening.cursorQuickInsert &&
+            canUseSource &&
+            canModify &&
+            !worldBlocked &&
+            !hasOpenSession &&
+            shulker != null &&
+            shulker.isShulker &&
+            shulker.amount == 1 &&
+            shulkerTokenState != TokenState.ACTIVE &&
+            incoming != null &&
+            incoming.amount > 0 &&
+            !incoming.isShulker &&
+            incomingTokenState != TokenState.ACTIVE
+
+        internal fun planQuickInsert(
+            slots: List<QuickSlotState?>,
+            incomingAmount: Int,
+            incomingMaxStack: Int,
+        ): QuickInsertPlan {
+            if (incomingAmount <= 0 || incomingMaxStack <= 0) {
+                return QuickInsertPlan(emptyList(), incomingAmount.coerceAtLeast(0))
+            }
+            var remaining = incomingAmount
+            val deltas = mutableListOf<QuickSlotDelta>()
+            for (idx in slots.indices) {
+                if (remaining <= 0) break
+                val state = slots[idx] ?: continue
+                if (!state.compatible) continue
+                val cap = minOf(state.maxStack, incomingMaxStack)
+                val room = (cap - state.amount).coerceAtLeast(0)
+                if (room <= 0) continue
+                val add = minOf(remaining, room)
+                deltas += QuickSlotDelta(idx, add, isNewSlot = false)
+                remaining -= add
+            }
+            for (idx in slots.indices) {
+                if (remaining <= 0) break
+                if (slots[idx] != null) continue
+                val add = minOf(remaining, incomingMaxStack)
+                deltas += QuickSlotDelta(idx, add, isNewSlot = true)
+                remaining -= add
+            }
+            return QuickInsertPlan(deltas, remaining)
+        }
     }
 }

@@ -145,6 +145,18 @@ class ClickGuardTest {
         )
     }
 
+    @Test
+    fun `evaluateIncomingItem checks blacklist and recursive bundle nesting`() {
+        val bundleWithShulker = ItemFacts("BUNDLE", 1, isShulker = false, contained = listOf(otherShulker))
+        val bundleWithBarrier = ItemFacts("BUNDLE", 1, isShulker = false, contained = listOf(barrier))
+        assertEquals(DenyReason.NESTED_SHULKER, ClickGuard.evaluateIncomingItem(otherShulker, blacklist, bypassBlacklist = true))
+        assertEquals(DenyReason.NESTED_SHULKER, ClickGuard.evaluateIncomingItem(bundleWithShulker, blacklist, bypassBlacklist = true))
+        assertEquals(DenyReason.BANNED_ITEM, ClickGuard.evaluateIncomingItem(barrier, blacklist, bypassBlacklist = false))
+        assertEquals(DenyReason.BANNED_ITEM, ClickGuard.evaluateIncomingItem(bundleWithBarrier, blacklist, bypassBlacklist = false))
+        assertEquals(null, ClickGuard.evaluateIncomingItem(bundleWithBarrier, blacklist, bypassBlacklist = true))
+        assertEquals(null, ClickGuard.evaluateIncomingItem(dirt, blacklist, bypassBlacklist = false))
+    }
+
     // ---- 只读 ----
 
     @Test

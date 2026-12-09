@@ -25,6 +25,7 @@ data class PluginSettings(
         val fromEnderChest: Boolean = true,
         val returnToEnderChest: Boolean = false,
         val cursorQuickExtract: Boolean = true,
+        val cursorQuickInsert: Boolean = true,
         val quickShulkerProtocol: Boolean = true,
         val allowInCreative: Boolean = true,
         val cooldownMs: Long = 0,
@@ -86,6 +87,7 @@ data class PluginSettings(
                     fromEnderChest = config.getBoolean("opening.from-enderchest", openingDefaults.fromEnderChest),
                     returnToEnderChest = config.getBoolean("opening.return-to-enderchest", openingDefaults.returnToEnderChest),
                     cursorQuickExtract = config.getBoolean("opening.cursor-quick-extract", openingDefaults.cursorQuickExtract),
+                    cursorQuickInsert = config.getBoolean("opening.cursor-quick-insert", openingDefaults.cursorQuickInsert),
                     quickShulkerProtocol = config.getBoolean(
                         "opening.quickshulker-protocol",
                         openingDefaults.quickShulkerProtocol,

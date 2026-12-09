@@ -35,6 +35,7 @@ class SettingsAndLangTest {
         assertTrue(settings.opening.peekInContainers)
         assertFalse(settings.opening.returnToEnderChest)
         assertTrue(settings.opening.cursorQuickExtract)
+        assertTrue(settings.opening.cursorQuickInsert)
         assertTrue(settings.opening.quickShulkerProtocol)
         assertFalse(settings.opening.handRequireSneak)
         assertEquals(0, settings.opening.cooldownMs)

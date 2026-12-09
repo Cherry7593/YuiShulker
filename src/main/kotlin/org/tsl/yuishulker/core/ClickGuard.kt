@@ -90,14 +90,29 @@ object ClickGuard {
         return itemVerdict(dragged, ctx) ?: GuardVerdict.ALLOW
     }
 
-    private fun itemVerdict(item: ItemFacts?, ctx: GuardContext, depth: Int = 0): GuardVerdict? {
+    /** 校验某件物品是否允许放入潜影盒（防套娃、黑名单及收纳袋递归夹带）。 */
+    fun evaluateIncomingItem(
+        item: ItemFacts?,
+        blacklist: ItemBlacklist = ItemBlacklist.EMPTY,
+        bypassBlacklist: Boolean = false,
+    ): DenyReason? = itemVerdict(item, blacklist, bypassBlacklist)?.reason
+
+    private fun itemVerdict(item: ItemFacts?, ctx: GuardContext, depth: Int = 0): GuardVerdict? =
+        itemVerdict(item, ctx.blacklist, ctx.bypassBlacklist, depth)
+
+    private fun itemVerdict(
+        item: ItemFacts?,
+        blacklist: ItemBlacklist,
+        bypassBlacklist: Boolean,
+        depth: Int = 0,
+    ): GuardVerdict? {
         if (item == null) return null
         if (item.isShulker) return GuardVerdict.deny(DenyReason.NESTED_SHULKER)
-        if (!ctx.bypassBlacklist && ctx.blacklist.isBanned(item)) return GuardVerdict.deny(DenyReason.BANNED_ITEM)
+        if (!bypassBlacklist && blacklist.isBanned(item)) return GuardVerdict.deny(DenyReason.BANNED_ITEM)
         if (depth >= MAX_CONTAINER_DEPTH) return null
         // 收纳袋等容器物品：逐个检查其中夹带的物品
         for (inner in item.contained) {
-            itemVerdict(inner, ctx, depth + 1)?.let { return it }
+            itemVerdict(inner, blacklist, bypassBlacklist, depth + 1)?.let { return it }
         }
         return null
     }

@@ -16,11 +16,13 @@ import org.bukkit.inventory.BlockInventoryHolder
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryHolder
+import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.PlayerInventory
 import org.tsl.yuishulker.Permissions
 import org.tsl.yuishulker.YuiShulkerPlugin
 import org.tsl.yuishulker.core.Anchor
 import org.tsl.yuishulker.core.OpenSource
+import org.tsl.yuishulker.session.QuickInsertResult
 import org.tsl.yuishulker.session.ShulkerInventoryHolder
 
 /**
@@ -74,12 +76,21 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
         val current = event.currentItem
         val cursor = event.cursor
 
-        if ((current == null || current.isEmpty) && service.items.isShulker(cursor)) {
-            handleCursorQuickExtract(event, player, clicked, cursor)
+        val currentEmpty = current == null || current.isEmpty
+        val cursorIsShulker = service.items.isShulker(cursor)
+        if (cursorIsShulker) {
+            if (currentEmpty) {
+                handleCursorQuickExtract(event, player, clicked, cursor)
+            } else {
+                handleCursorQuickInsert(event, player, clicked, shulker = cursor, incoming = current, shulkerOnCursor = true)
+            }
             return
         }
         if (!service.items.isShulker(current)) return
-        if (!cursor.isEmpty) return
+        if (!cursor.isEmpty) {
+            handleCursorQuickInsert(event, player, clicked, shulker = current!!, incoming = cursor, shulkerOnCursor = false)
+            return
+        }
 
         val currentSession = service.registry.get(player.uniqueId)
         if (currentSession != null) {
@@ -119,17 +130,49 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
         event: InventoryClickEvent,
         player: Player,
         clicked: Inventory,
-        cursor: org.bukkit.inventory.ItemStack,
+        cursor: ItemStack,
     ) {
         if (service.registry.has(player.uniqueId)) return
-        if (event.slotType != InventoryType.SlotType.CONTAINER && event.slotType != InventoryType.SlotType.QUICKBAR) return
-        if (event.slot !in 0 until clicked.size) return
+        if (!isQuickSlot(clicked is PlayerInventory, event.slotType, event.slot, clicked.size)) return
         val (_, source) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
         val result = service.quickExtractFromCursor(player, cursor, source) ?: return
 
         event.isCancelled = true
         clicked.setItem(event.slot, result.extractedItem)
         event.view.setCursor(result.updatedCursor)
+    }
+
+    private fun handleCursorQuickInsert(
+        event: InventoryClickEvent,
+        player: Player,
+        clicked: Inventory,
+        shulker: ItemStack,
+        incoming: ItemStack,
+        shulkerOnCursor: Boolean,
+    ) {
+        if (service.registry.has(player.uniqueId)) return
+        if (!isQuickSlot(clicked is PlayerInventory, event.slotType, event.slot, clicked.size)) return
+        val (_, source) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
+        when (val result = service.quickInsert(player, shulker, incoming, source)) {
+            null -> return
+            is QuickInsertResult.Denied -> {
+                event.isCancelled = true
+                service.notifyDenied(player, result.reason)
+            }
+            QuickInsertResult.Full -> {
+                event.isCancelled = true
+            }
+            is QuickInsertResult.Inserted -> {
+                event.isCancelled = true
+                if (shulkerOnCursor) {
+                    clicked.setItem(event.slot, result.remainingItem)
+                    event.view.setCursor(result.updatedShulker)
+                } else {
+                    clicked.setItem(event.slot, result.updatedShulker)
+                    event.view.setCursor(result.remainingItem)
+                }
+            }
+        }
     }
 
     private fun resolveInventoryTarget(
@@ -256,6 +299,17 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             itemAmount == 1 &&
             !sameAnchor &&
             canUseInventorySource
+
+        internal fun isQuickSlot(
+            isPlayerInventory: Boolean,
+            slotType: InventoryType.SlotType,
+            slot: Int,
+            inventorySize: Int,
+        ): Boolean {
+            if (slotType != InventoryType.SlotType.CONTAINER && slotType != InventoryType.SlotType.QUICKBAR) return false
+            if (isPlayerInventory) return slot in 0..35
+            return slot in 0 until inventorySize
+        }
 
         private fun isVanillaHolder(holder: InventoryHolder?): Boolean =
             holder is BlockInventoryHolder || holder is DoubleChest || holder is Entity

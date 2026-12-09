@@ -31,6 +31,8 @@ opening:
   return-to-enderchest: false
   # 光标拿着潜影盒右键自己背包或末影箱空槽位时，直接取出盒内第一个非空物品；空盒自动保持原版放入
   cursor-quick-extract: true
+  # 双向快捷塞物：光标拿潜影盒右键自己背包/末影箱的非空槽位，或光标拿普通物品右键背包/末影箱里的潜影盒，直接塞入盒内
+  cursor-quick-insert: true
   # 兼容 Quick Shulker 客户端 Mod 协议（快捷键开潜影盒、再按关闭并切回背包，仅响应潜影盒）
   quickshulker-protocol: true
   # 创造模式下是否允许便携打开

@@ -17,7 +17,7 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
 - **Smooth quality-of-life touches**
   - Right-click another shulker box in your own bottom inventory while a box is already open to seamlessly switch without closing the screen first
   - Optional auto-return to your ender chest after manually closing a box opened from it (off by default)
-  - Right-click an empty player or ender chest slot while holding a shulker box on the cursor to atomically extract its first non-empty item (empty boxes fall back to normal placement)
+  - Right-click an empty player or ender chest slot while holding a shulker box on the cursor to atomically extract its first non-empty item (empty boxes fall back to normal placement), and use **bidirectional quick insert** (right-click a filled slot with a cursor shulker box, or right-click a shulker box with an item on the cursor) to stack items straight in with full anti-nesting and blacklist checks
   - Right-click shulker boxes in your own bottom inventory while viewing vanilla containers or workstations, and right-click shulker boxes inside real-world shared containers (chests, barrels, shulker blocks, dispensers, droppers, hoppers) for **read-only peeking** (in-memory snapshot, zero writeback, no shared-container races), while automatically skipping third-party plugin GUIs
   - Built-in **Quick Shulker** client mod protocol support: open held or hovered shulker boxes via keybind, seamlessly switch to another box in your inventory, and press again on the active box to close and return to your inventory (shulker boxes only, zero NMS)
 - **Lossless AxShulkers migration**: legacy tags such as `AxShulkers-UUID` are stripped on open while contents, names, enchantments and all other vanilla data are kept
@@ -39,6 +39,7 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
 | Ender chest | Right-click a shulker box with an empty cursor in your own ender chest (optional auto-return on manual close) | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
 | Container peek | Right-click a shulker box with an empty cursor inside a real-world chest, barrel, hopper, etc. for read-only peeking | `opening.peek-in-containers` | `yuishulker.use` |
 | Cursor quick extract | Right-click an empty player or ender chest slot while holding a shulker box on the cursor to extract the first non-empty item | `opening.cursor-quick-extract` | `yuishulker.open.*` + `yuishulker.modify` |
+| Cursor quick insert | Right-click a filled slot with a cursor shulker box, or right-click a shulker box in your inventory/ender chest with an item on the cursor to insert it | `opening.cursor-quick-insert` | `yuishulker.open.*` + `yuishulker.modify` |
 | Quick Shulker keybind | With the Quick Shulker client mod, press your keybind while holding or hovering a shulker box to open/switch, or press again on the active box to close back to inventory | `opening.quickshulker-protocol` | `yuishulker.open.*` |
 
 Shulker boxes stored inside shared top containers (chests, barrels, hoppers, etc.) open in read-only peek mode only (pure in-memory snapshot with zero writeback), removing shared-container and hopper races at the root; custom third-party plugin menus are never touched. Stacked shulker boxes must be split before opening.
@@ -87,6 +88,7 @@ See the fully commented [`config.yml`](src/main/resources/config.yml). Apply cha
 | `opening.from-enderchest` | `true` | Open from ender chest |
 | `opening.return-to-enderchest` | `false` | Automatically return to the ender chest after manually closing a box opened from it |
 | `opening.cursor-quick-extract` | `true` | Right-click an empty slot with a cursor shulker box to extract its first non-empty item |
+| `opening.cursor-quick-insert` | `true` | Bidirectional right-click quick insert between cursor and shulker box |
 | `opening.quickshulker-protocol` | `true` | Compatibility with the Quick Shulker client mod protocol (shulker boxes only) |
 | `opening.allow-in-creative` | `true` | Allow in creative mode |
 | `opening.cooldown-ms` | `0` | Opening cooldown in milliseconds |

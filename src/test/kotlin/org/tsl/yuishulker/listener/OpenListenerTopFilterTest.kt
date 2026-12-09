@@ -1,5 +1,6 @@
 package org.tsl.yuishulker.listener
 
+import org.bukkit.event.inventory.InventoryType
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -91,5 +92,19 @@ class OpenListenerTopFilterTest {
         )
         assertFalse(OpenListener.isAllowedWorldContainerTop("WORKBENCH", hasLocation = true, isVanillaHolder = true))
         assertFalse(OpenListener.isAllowedWorldContainerTop("ENDER_CHEST", hasLocation = true, isVanillaHolder = true))
+    }
+
+    @Test
+    fun `quick slot filter allows main inventory and ender chest while blocking armor offhand and crafting`() {
+        assertTrue(OpenListener.isQuickSlot(isPlayerInventory = true, InventoryType.SlotType.QUICKBAR, 0, 41))
+        assertTrue(OpenListener.isQuickSlot(isPlayerInventory = true, InventoryType.SlotType.CONTAINER, 35, 41))
+        assertFalse(OpenListener.isQuickSlot(isPlayerInventory = true, InventoryType.SlotType.ARMOR, 36, 41))
+        assertFalse(OpenListener.isQuickSlot(isPlayerInventory = true, InventoryType.SlotType.QUICKBAR, 40, 41))
+        assertFalse(OpenListener.isQuickSlot(isPlayerInventory = true, InventoryType.SlotType.CRAFTING, 1, 41))
+        assertFalse(OpenListener.isQuickSlot(isPlayerInventory = true, InventoryType.SlotType.RESULT, 0, 41))
+
+        assertTrue(OpenListener.isQuickSlot(isPlayerInventory = false, InventoryType.SlotType.CONTAINER, 0, 27))
+        assertTrue(OpenListener.isQuickSlot(isPlayerInventory = false, InventoryType.SlotType.CONTAINER, 26, 27))
+        assertFalse(OpenListener.isQuickSlot(isPlayerInventory = false, InventoryType.SlotType.CONTAINER, 27, 27))
     }
 }
