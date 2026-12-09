@@ -18,6 +18,7 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
   - Boxes opened from your ender chest automatically return to the ender chest when closed manually
   - Right-click an empty player or ender chest slot while holding a shulker box on the cursor to atomically extract its first non-empty item (empty boxes fall back to normal placement)
   - Right-click shulker boxes in your own bottom inventory even while viewing vanilla containers or workstations (chests, barrels, crafting tables, furnaces, anvils, merchants, etc.), while automatically skipping third-party plugin GUIs and shared top containers
+  - Built-in **Quick Shulker** client mod protocol support: open held or hovered shulker boxes via keybind, seamlessly switch to another box in your inventory, and press again on the active box to close and return to your inventory (shulker boxes only, zero NMS)
 - **Lossless AxShulkers migration**: legacy tags such as `AxShulkers-UUID` are stripped on open while contents, names, enchantments and all other vanilla data are kept
 - **Observability**: `/yuishulker status` shows active sessions, total opens and blocked attempts
 
@@ -36,6 +37,7 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
 | Inventory | Right-click a shulker box in your own inventory, including the bottom inventory while using vanilla containers/workstations | `opening.from-inventory` / `opening.from-vanilla-containers` | `yuishulker.open.inventory` |
 | Ender chest | Right-click a shulker box with an empty cursor in your own ender chest (auto-returns on manual close) | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
 | Cursor quick extract | Right-click an empty player or ender chest slot while holding a shulker box on the cursor to extract the first non-empty item | `opening.cursor-quick-extract` | `yuishulker.open.*` + `yuishulker.modify` |
+| Quick Shulker keybind | With the Quick Shulker client mod, press your keybind while holding or hovering a shulker box to open/switch, or press again on the active box to close back to inventory | `opening.quickshulker-protocol` | `yuishulker.open.*` |
 
 Shulker boxes stored inside shared top containers (chests, barrels, hoppers, etc.) and custom third-party plugin menus are never opened directly, removing shared-container races and scams at the root. Stacked shulker boxes must be split before opening.
 
@@ -82,6 +84,7 @@ See the fully commented [`config.yml`](src/main/resources/config.yml). Apply cha
 | `opening.from-enderchest` | `true` | Open from ender chest |
 | `opening.return-to-enderchest` | `true` | Automatically return to the ender chest after manually closing a box opened from it |
 | `opening.cursor-quick-extract` | `true` | Right-click an empty slot with a cursor shulker box to extract its first non-empty item |
+| `opening.quickshulker-protocol` | `true` | Compatibility with the Quick Shulker client mod protocol (shulker boxes only) |
 | `opening.allow-in-creative` | `true` | Allow in creative mode |
 | `opening.cooldown-ms` | `0` | Opening cooldown in milliseconds |
 | `sounds.open` / `sounds.close` | vanilla shulker sounds | Leave empty to disable |

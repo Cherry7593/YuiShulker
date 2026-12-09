@@ -18,6 +18,7 @@
   - 从末影箱打开的潜影盒在手动关闭后自动切回末影箱
   - 光标拿着潜影盒右键自己背包或末影箱的空槽位，直接原子取出盒内首个非空物品（空盒自动保持原版放入）
   - 开着原版容器或工作方块界面（箱子、木桶、工作台、熔炉、铁砧等）时，也能直接右键下方自己背包里的潜影盒打开或快取，同时自动避开第三方插件菜单与共享容器内部潜影盒
+  - 原生兼容 **Quick Shulker** 客户端 Mod 协议：支持手持/悬停快捷键开潜影盒、开盒状态下直接切盒、再按关闭并自动切回背包（仅响应潜影盒，零 NMS 跨版本兼容）
 - **从 AxShulkers 无损切换**：打开潜影盒时自动剥离 `AxShulkers-UUID` 等旧标签，容器物品、名称、附魔等原版数据全部保留
 - **可观测**：`/yuishulker status` 实时查看打开数、累计打开次数与拦截次数
 
@@ -36,6 +37,7 @@
 | 背包 | 在自己的背包或原版容器/工作方块界面下方自己背包中空手右键潜影盒 | `opening.from-inventory` / `opening.from-vanilla-containers` | `yuishulker.open.inventory` |
 | 末影箱 | 在自己的末影箱界面中空手右键潜影盒（手动关闭后自动切回末影箱） | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
 | 光标快取 | 光标拿着潜影盒右键自己背包或末影箱的普通空槽位，直接取出首个非空物品 | `opening.cursor-quick-extract` | `yuishulker.open.*` + `yuishulker.modify` |
+| Quick Shulker 快捷键 | 安装 Quick Shulker 客户端后，手持或悬停背包潜影盒按快捷键开盒/切盒，再按当前盒关闭并切回背包 | `opening.quickshulker-protocol` | `yuishulker.open.*` |
 
 箱子、木桶、漏斗等共享容器**内部**的潜影盒以及第三方插件自定义菜单中一律无法打开，从根源上避免多人共享容器带来的刷物与冲突。堆叠在一起的潜影盒需要先拆分才能打开。
 
@@ -82,6 +84,7 @@
 | `opening.from-enderchest` | `true` | 末影箱内右键打开 |
 | `opening.return-to-enderchest` | `true` | 从末影箱打开的潜影盒手动关闭后自动切回末影箱 |
 | `opening.cursor-quick-extract` | `true` | 光标持盒右键空槽位直接取出首个非空物品 |
+| `opening.quickshulker-protocol` | `true` | 兼容 Quick Shulker 客户端 Mod 协议（仅响应潜影盒） |
 | `opening.allow-in-creative` | `true` | 创造模式是否可用 |
 | `opening.cooldown-ms` | `0` | 打开冷却，单位毫秒 |
 | `sounds.open` / `sounds.close` | 原版潜影盒音效 | 留空即关闭 |

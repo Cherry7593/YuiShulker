@@ -11,6 +11,7 @@ import org.tsl.yuishulker.config.PluginSettings
 import org.tsl.yuishulker.listener.MoveListener
 import org.tsl.yuishulker.listener.OpenListener
 import org.tsl.yuishulker.listener.ProtectionListener
+import org.tsl.yuishulker.listener.QuickShulkerProtocol
 import org.tsl.yuishulker.listener.SessionGuardListener
 import org.tsl.yuishulker.session.ShulkerItems
 import org.tsl.yuishulker.session.ShulkerService
@@ -34,6 +35,7 @@ class YuiShulkerPlugin : JavaPlugin() {
 
     private val moveListener by lazy { MoveListener(this) }
     private val moveListenerRegistered = AtomicBoolean(false)
+    private val quickShulkerProtocol by lazy { QuickShulkerProtocol(this) }
 
     override fun onEnable() {
         saveDefaultConfig()
@@ -47,6 +49,7 @@ class YuiShulkerPlugin : JavaPlugin() {
         server.pluginManager.registerEvents(OpenListener(this), this)
         server.pluginManager.registerEvents(SessionGuardListener(this), this)
         server.pluginManager.registerEvents(ProtectionListener(this), this)
+        quickShulkerProtocol.register()
         syncMoveListener()
 
         getCommand("yuishulker")?.let { command ->
@@ -58,6 +61,7 @@ class YuiShulkerPlugin : JavaPlugin() {
     }
 
     override fun onDisable() {
+        quickShulkerProtocol.unregister()
         if (::service.isInitialized) {
             service.closeAllNow()
             service.cooldowns.clearAll()

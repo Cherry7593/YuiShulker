@@ -34,6 +34,7 @@ class SettingsAndLangTest {
         assertTrue(settings.opening.fromHand && settings.opening.fromInventory && settings.opening.fromEnderChest)
         assertTrue(settings.opening.returnToEnderChest)
         assertTrue(settings.opening.cursorQuickExtract)
+        assertTrue(settings.opening.quickShulkerProtocol)
         assertFalse(settings.opening.handRequireSneak)
         assertEquals(0, settings.opening.cooldownMs)
         assertEquals("minecraft:block.shulker_box.open", settings.sounds.open)

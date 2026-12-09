@@ -28,6 +28,8 @@ opening:
   return-to-enderchest: true
   # 光标拿着潜影盒右键自己背包或末影箱空槽位时，直接取出盒内第一个非空物品；空盒自动保持原版放入
   cursor-quick-extract: true
+  # 兼容 Quick Shulker 客户端 Mod 协议（快捷键开潜影盒、再按关闭并切回背包，仅响应潜影盒）
+  quickshulker-protocol: true
   # 创造模式下是否允许便携打开
   allow-in-creative: true
   # 两次打开之间的冷却，单位毫秒；0 为不限制，权限 yuishulker.bypass.cooldown 可跳过

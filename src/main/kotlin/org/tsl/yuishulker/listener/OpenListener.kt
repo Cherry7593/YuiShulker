@@ -171,7 +171,7 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             "LECTERN",
         )
 
-        private fun isAllowedVanillaTop(top: Inventory): Boolean {
+        internal fun isAllowedVanillaTop(top: Inventory): Boolean {
             val holder = top.holder
             return isAllowedVanillaTop(
                 typeName = top.type.name,
