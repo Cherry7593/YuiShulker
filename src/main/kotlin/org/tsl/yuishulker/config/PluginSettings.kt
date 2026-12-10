@@ -22,6 +22,7 @@ data class PluginSettings(
         val fromInventory: Boolean = true,
         val fromVanillaContainers: Boolean = true,
         val peekInContainers: Boolean = true,
+        val editInContainers: Boolean = true,
         val fromEnderChest: Boolean = true,
         val returnToEnderChest: Boolean = false,
         val cursorQuickExtract: Boolean = true,
@@ -83,6 +84,10 @@ data class PluginSettings(
                     peekInContainers = config.getBoolean(
                         "opening.peek-in-containers",
                         openingDefaults.peekInContainers,
+                    ),
+                    editInContainers = config.getBoolean(
+                        "opening.edit-in-containers",
+                        openingDefaults.editInContainers,
                     ),
                     fromEnderChest = config.getBoolean("opening.from-enderchest", openingDefaults.fromEnderChest),
                     returnToEnderChest = config.getBoolean("opening.return-to-enderchest", openingDefaults.returnToEnderChest),

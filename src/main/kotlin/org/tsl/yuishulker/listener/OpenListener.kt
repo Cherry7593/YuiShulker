@@ -1,5 +1,6 @@
 package org.tsl.yuishulker.listener
 
+import org.bukkit.GameMode
 import org.bukkit.block.DoubleChest
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
@@ -24,11 +25,16 @@ import org.tsl.yuishulker.core.Anchor
 import org.tsl.yuishulker.core.OpenSource
 import org.tsl.yuishulker.session.QuickInsertResult
 import org.tsl.yuishulker.session.ShulkerInventoryHolder
+import org.tsl.yuishulker.session.WorldContainers
+
+/** 共享容器内右键潜影盒时的处理方式。 */
+internal enum class ContainerClickMode { EDIT, PEEK, NONE }
 
 /**
  * 打开入口：手持右键空气、自身背包界面右键、自身末影箱界面右键，
  * 以及开启原版容器/工作方块界面时右键下方自身背包里的潜影盒。
- * 第三方插件菜单与箱子等共享容器上方的潜影盒一律不处理。
+ * 真实世界原版共享容器上方的潜影盒：必须先通过真实容器身份核验（拒绝第三方菜单、伪造持有者与实体容器）；
+ * 箱子/陷阱箱/木桶在开启 `edit-in-containers` 且有修改权限时可编辑，否则（或只读容器）降级为只读查看。
  */
 class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
 
@@ -110,10 +116,24 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             return
         }
 
-        if (clicked == event.view.topInventory && isAllowedWorldContainerTop(event.view.topInventory)) {
-            if (current != null && service.canPeekInContainers(player)) {
-                event.isCancelled = true
-                service.schedulePeek(player, current.clone())
+        val top = event.view.topInventory
+        if (clicked == top && isAllowedWorldContainerTop(top)) {
+            if (current == null) return
+            val canEdit = canEditInContainers(player)
+            if (!canEdit && !service.canPeekInContainers(player, editable = true)) return
+            // 编辑与预览都必须先通过真实容器身份核验；第三方菜单、伪造持有者、实体容器一律保持原版行为
+            val target = WorldContainers.capture(top, event.slot) ?: return
+            val canPeek = service.canPeekInContainers(player, target.editable)
+            when (containerClickMode(editable = target.editable, canEdit = canEdit, canPeek = canPeek)) {
+                ContainerClickMode.EDIT -> {
+                    event.isCancelled = true
+                    service.scheduleContainerOpen(player, target, current.clone())
+                }
+                ContainerClickMode.PEEK -> {
+                    event.isCancelled = true
+                    service.schedulePeek(player, current.clone(), target.editable)
+                }
+                ContainerClickMode.NONE -> Unit
             }
             return
         }
@@ -201,6 +221,18 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
         }
     }
 
+    /** 共享容器内编辑：总开关、`edit-in-containers`、沿用 `yuishulker.use` + `yuishulker.modify` 与创造模式规则。 */
+    private fun canEditInContainers(player: Player): Boolean {
+        val s = plugin.settings
+        return canEditInContainers(
+            enabled = s.enabled,
+            editInContainers = s.opening.editInContainers,
+            hasUse = player.hasPermission(Permissions.USE),
+            hasModify = player.hasPermission(Permissions.MODIFY),
+            creativeBlocked = !s.opening.allowInCreative && player.gameMode == GameMode.CREATIVE,
+        )
+    }
+
     /** 仅作启发式判断：右键箱子、门等可交互方块时保留原版交互。 */
     @Suppress("DEPRECATION")
     private fun isInteractable(type: org.bukkit.Material): Boolean = type.isInteractable
@@ -211,14 +243,7 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
 
     companion object {
         /** 容易被插件拿来伪装自定义菜单的容器类型：必须绑定真实世界坐标与原版容器持有者。 */
-        private val WORLD_BOUND_CONTAINERS = setOf(
-            "CHEST",
-            "BARREL",
-            "SHULKER_BOX",
-            "DISPENSER",
-            "DROPPER",
-            "HOPPER",
-        )
+        private val WORLD_BOUND_CONTAINERS = WorldContainers.TOP_TYPES
 
         /** 原版工作方块、熔炉与交易界面（含原版便携工作台）：排除第三方自定义持有者即可放行。 */
         private val VANILLA_WORKSTATIONS = setOf(
@@ -240,28 +265,15 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             "LECTERN",
         )
 
-        internal fun isAllowedWorldContainerTop(top: Inventory): Boolean {
-            val holder = top.holder
-            return isAllowedWorldContainerTop(
-                typeName = top.type.name,
-                hasLocation = top.location != null,
-                isVanillaHolder = isVanillaHolder(holder),
-                isShulkerSession = holder is ShulkerInventoryHolder,
-            )
-        }
-
-        internal fun isAllowedWorldContainerTop(
-            typeName: String,
-            hasLocation: Boolean,
-            isVanillaHolder: Boolean,
-            isShulkerSession: Boolean = false,
-        ): Boolean = !isShulkerSession &&
-            typeName in WORLD_BOUND_CONTAINERS &&
-            hasLocation &&
-            isVanillaHolder
+        /**
+         * 上方共享容器廉价预筛（不触碰方块）：仅方块/大箱子持有者，实体、第三方、会话持有者一律排除。
+         * 通过后仍须 [WorldContainers.capture] 核验真实容器身份，编辑与预览都以其成功为前提。
+         */
+        internal fun isAllowedWorldContainerTop(top: Inventory): Boolean = WorldContainers.isCandidateTop(top)
 
         internal fun isAllowedVanillaTop(top: Inventory): Boolean {
-            val holder = top.holder
+            if (top.type.name in WORLD_BOUND_CONTAINERS) return WorldContainers.capture(top, 0) != null
+            val holder = top.getHolder(false)
             return isAllowedVanillaTop(
                 typeName = top.type.name,
                 hasLocation = top.location != null,
@@ -286,6 +298,24 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
                 return isNullHolder || isVanillaHolder
             }
             return false
+        }
+
+        internal fun canEditInContainers(
+            enabled: Boolean,
+            editInContainers: Boolean,
+            hasUse: Boolean,
+            hasModify: Boolean,
+            creativeBlocked: Boolean,
+        ): Boolean = enabled && editInContainers && hasUse && hasModify && !creativeBlocked
+
+        /**
+         * 已通过真实容器核验后的处理方式：编辑优先于预览开关；
+         * 容器只读或编辑被开关/权限/创造模式禁止时，才回退为只读查看；两者都不可用则保持原版行为。
+         */
+        internal fun containerClickMode(editable: Boolean, canEdit: Boolean, canPeek: Boolean): ContainerClickMode = when {
+            editable && canEdit -> ContainerClickMode.EDIT
+            canPeek -> ContainerClickMode.PEEK
+            else -> ContainerClickMode.NONE
         }
 
         internal fun canSwitchFromSessionClick(

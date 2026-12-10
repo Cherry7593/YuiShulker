@@ -22,13 +22,13 @@ data class ItemFacts(
 )
 
 /** 会话锚定的容器类型；`PREVIEW` 表示箱内只读快照，不写回任何容器。 */
-enum class AnchorType { PLAYER_INVENTORY, ENDER_CHEST, PREVIEW }
+enum class AnchorType { PLAYER_INVENTORY, ENDER_CHEST, PREVIEW, CONTAINER }
 
 /**
  * 锚定位置：`PLAYER_INVENTORY` 使用 `PlayerInventory` 下标（0-35 背包、36-39 盔甲、40 副手），
  * `ENDER_CHEST` 使用末影箱下标。
  */
-data class Anchor(val type: AnchorType, val slot: Int) {
+data class Anchor(val type: AnchorType, val slot: Int, val container: ContainerAnchor? = null) {
     companion object {
         const val OFFHAND_SLOT = 40
 

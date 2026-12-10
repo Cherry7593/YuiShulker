@@ -8,8 +8,10 @@ import org.bukkit.event.Listener
 import org.bukkit.event.entity.EntityPortalEvent
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.inventory.InventoryClickEvent
+import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.inventory.InventoryDragEvent
+import org.bukkit.event.inventory.InventoryAction
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerDropItemEvent
@@ -44,6 +46,11 @@ class SessionGuardListener(private val plugin: YuiShulkerPlugin) : Listener {
     fun onClick(event: InventoryClickEvent) {
         val player = event.whoClicked as? Player ?: return
         val view = event.view
+        if (clickTouchesActiveToken(event, player)) {
+            event.isCancelled = true
+            service.notifyDenied(player, DenyReason.SLOT_LOCKED)
+            return
+        }
         val topHolder = view.topInventory.getHolder(false)
         val handle = service.registry.get(player.uniqueId)
 
@@ -107,6 +114,11 @@ class SessionGuardListener(private val plugin: YuiShulkerPlugin) : Listener {
     fun onDrag(event: InventoryDragEvent) {
         val player = event.whoClicked as? Player ?: return
         val view = event.view
+        if (service.hasActiveToken(event.oldCursor)) {
+            event.isCancelled = true
+            service.notifyDenied(player, DenyReason.SLOT_LOCKED)
+            return
+        }
         val topHolder = view.topInventory.getHolder(false)
         val handle = service.registry.get(player.uniqueId)
         if (topHolder is ShulkerInventoryHolder && topHolder !== handle) {
@@ -137,20 +149,36 @@ class SessionGuardListener(private val plugin: YuiShulkerPlugin) : Listener {
         if (ownView) service.scheduleWrite(player, handle)
     }
 
+    /** 全服任何人：点击涉及带活跃令牌的盒子（当前格、光标、数字键、副手交换、双击聚合）即拒绝。 */
+    private fun clickTouchesActiveToken(event: InventoryClickEvent, player: Player): Boolean {
+        if (service.hasActiveToken(event.currentItem) || service.hasActiveToken(event.cursor)) return true
+        if (event.click == ClickType.DOUBLE_CLICK || event.action == InventoryAction.COLLECT_TO_CURSOR) {
+            val material = event.cursor.type
+            val view = event.view
+            if (sequenceOf(view.topInventory, view.bottomInventory).any { inv ->
+                    inv.any { it?.type == material && service.hasActiveToken(it) }
+                }) return true
+        }
+        when (event.click) {
+            ClickType.NUMBER_KEY ->
+                if (event.hotbarButton in 0..8 && service.hasActiveToken(player.inventory.getItem(event.hotbarButton))) return true
+            ClickType.SWAP_OFFHAND ->
+                if (service.hasActiveToken(player.inventory.itemInOffHand)) return true
+            else -> Unit
+        }
+        return false
+    }
+
     // ---- 锚定物品的其他移动途径 ----
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     fun onSwapHands(event: PlayerSwapHandItemsEvent) {
-        val player = event.player
-        val handle = service.registry.get(player.uniqueId) ?: return
-        val session = handle.session
-        val anchor = session.anchor
-        val lockedSlot = anchor.type == AnchorType.PLAYER_INVENTORY &&
-            (anchor.slot == player.inventory.heldItemSlot || anchor.slot == Anchor.OFFHAND_SLOT)
-        val carriesToken = items.tokenOf(event.mainHandItem) == session.token || items.tokenOf(event.offHandItem) == session.token
-        if (lockedSlot || carriesToken) {
+        val anchor = service.registry.get(event.player.uniqueId)?.session?.anchor
+        val lockedSlot = anchor?.type == AnchorType.PLAYER_INVENTORY &&
+            (anchor.slot == event.player.inventory.heldItemSlot || anchor.slot == Anchor.OFFHAND_SLOT)
+        if (lockedSlot || service.hasActiveToken(event.mainHandItem) || service.hasActiveToken(event.offHandItem)) {
             event.isCancelled = true
-            service.notifyDenied(player, DenyReason.SLOT_LOCKED)
+            service.notifyDenied(event.player, DenyReason.SLOT_LOCKED)
         }
     }
 

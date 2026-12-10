@@ -54,7 +54,7 @@ interface SessionIo {
     fun notifyInvalidated()
 }
 
-enum class WritebackOutcome { WRITTEN, FAILED_CLOSED, SKIPPED }
+enum class WritebackOutcome { WRITTEN, QUEUED, FAILED_CLOSED, SKIPPED }
 
 object AnchorResolver {
     /** 先查锚定槽位，再在同一容器内按令牌兜底定位一次；找不到返回 `null`。 */

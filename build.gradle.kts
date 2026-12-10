@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "org.tsl.yuishulker"
-version = "0.2.2"
+version = "0.3.0"
 base.archivesName = "YuiShulker"
 
 kotlin {
@@ -32,10 +32,11 @@ tasks.test {
 }
 
 tasks.processResources {
-    inputs.property("version", project.version)
+    val pluginVersion = project.version.toString()
+    inputs.property("version", pluginVersion)
     filteringCharset = "UTF-8"
     filesMatching("plugin.yml") {
-        expand("version" to project.version)
+        expand("version" to pluginVersion)
     }
 }
 

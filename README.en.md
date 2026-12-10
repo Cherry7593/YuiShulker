@@ -7,18 +7,18 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
 ## Highlights
 
 - **Zero database**: no H2, SQLite, MySQL or NBT-API. The vanilla container data stored on the shulker box item is the single source of truth, so there is no database that can grow to many gigabytes
-- **Native Folia**: never touches the legacy global scheduler. Delayed work runs on each player's own scheduler and shared state only uses concurrent maps and immutable config snapshots
+- **Native Folia**: never touches the legacy global scheduler. Player UI work runs on the entity scheduler and container writes run on the block's region scheduler and shared state only uses concurrent maps and immutable config snapshots
 - **End-to-end dupe protection**
   - One open shulker box per player. While it is open, its slot is fully locked against clicks, shift-clicks, number keys, offhand swaps, drops, double-click collecting and creative overwrites
   - Shulker boxes cannot be nested (including inside bundles), and an item blacklist by material or name keyword is available; items carrying the vanilla `equippable` component (such as cosmetic shulker hats/helmets) are automatically ignored
-  - Every change is written back to the item on the next tick. Each write verifies a runtime session marker; if the box was confiscated or moved away, the menu is cleared and closed immediately so no ghost items survive
-  - Closing, quitting, being kicked, dying, changing worlds, using portals and plugin shutdown all perform a final write and remove the session marker, leaving no plugin data on the item
+  - Changes are snapshotted on the next tick and submitted for writeback. Each write verifies a runtime session marker; if the box was confiscated or moved away, the menu is cleared and closed immediately so no ghost items survive
+  - Closing, quitting, being kicked, dying, changing worlds, and using portals submit a final write and remove the session marker. Plugin shutdown attempts a final synchronous cleanup
   - Session markers left behind by a crash are detected and cleaned on the next open or with `/yuishulker clean`
 - **Smooth quality-of-life touches**
   - Right-click another shulker box in your own bottom inventory while a box is already open to seamlessly switch without closing the screen first
   - Optional auto-return to your ender chest after manually closing a box opened from it (off by default)
   - Right-click an empty player or ender chest slot while holding a shulker box on the cursor to atomically extract its first non-empty item (empty boxes fall back to normal placement), and use **bidirectional quick insert** (right-click a filled slot with a cursor shulker box, or right-click a shulker box with an item on the cursor) to stack items straight in with full anti-nesting and blacklist checks
-  - Right-click shulker boxes in your own bottom inventory while viewing vanilla containers or workstations, and right-click shulker boxes inside real-world shared containers (chests, barrels, shulker blocks, dispensers, droppers, hoppers) for **read-only peeking** (in-memory snapshot, zero writeback, no shared-container races), while automatically skipping third-party plugin GUIs
+  - Right-click shulker boxes in your own bottom inventory while viewing vanilla containers or workstations, or edit different slots of the same double chest concurrently. Entity inventories and third-party plugin menus are excluded
   - Built-in **Quick Shulker** client mod protocol support: open held or hovered shulker boxes via keybind, seamlessly switch to another box in your inventory, and press again on the active box to close and return to your inventory (shulker boxes only, zero NMS)
 - **Lossless AxShulkers migration**: legacy tags such as `AxShulkers-UUID` are stripped on open while contents, names, enchantments and all other vanilla data are kept
 - **Observability**: `/yuishulker status` shows active sessions, total opens and blocked attempts
@@ -37,12 +37,15 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
 | Hand | Right-click the air while holding a shulker box in either hand | `opening.from-hand` | `yuishulker.open.hand` |
 | Inventory | Right-click a shulker box in your own inventory, including while another box or a vanilla container/workstation is open (seamless box switching) | `opening.from-inventory` / `opening.from-vanilla-containers` | `yuishulker.open.inventory` |
 | Ender chest | Right-click a shulker box with an empty cursor in your own ender chest (optional auto-return on manual close) | `opening.from-enderchest` / `opening.return-to-enderchest` | `yuishulker.open.enderchest` |
-| Container peek | Right-click a shulker box with an empty cursor inside a real-world chest, barrel, hopper, etc. for read-only peeking | `opening.peek-in-containers` | `yuishulker.use` |
+| Container edit | Right-click a shulker box with an empty cursor in a single, double or trapped chest or barrel. Moving more than 8 blocks from its center saves and closes it | `opening.edit-in-containers` | `yuishulker.use` + `yuishulker.modify` |
+| Container peek | Preview shulker boxes in read-only containers or in chests and barrels when editing is disabled | `opening.peek-in-containers` | `yuishulker.use` |
 | Cursor quick extract | Right-click an empty player or ender chest slot while holding a shulker box on the cursor to extract the first non-empty item | `opening.cursor-quick-extract` | `yuishulker.open.*` + `yuishulker.modify` |
 | Cursor quick insert | Right-click a filled slot with a cursor shulker box, or right-click a shulker box in your inventory/ender chest with an item on the cursor to insert it | `opening.cursor-quick-insert` | `yuishulker.open.*` + `yuishulker.modify` |
 | Quick Shulker keybind | With the Quick Shulker client mod, press your keybind while holding or hovering a shulker box to open/switch, or press again on the active box to close back to inventory | `opening.quickshulker-protocol` | `yuishulker.open.*` |
 
-Shulker boxes stored inside shared top containers (chests, barrels, hoppers, etc.) open in read-only peek mode only (pure in-memory snapshot with zero writeback), removing shared-container and hopper races at the root; custom third-party plugin menus are never touched. Stacked shulker boxes must be split before opening.
+Shulker boxes inside shared containers: only single/double chests, trapped chests and barrels allow read-write, guarded by a zero-database in-memory coordinate lock (`opening.edit-in-containers`, enabled by default, requires `yuishulker.modify`; when disabled it falls back to `opening.peek-in-containers`; players without modify permission can only preview). Hoppers, droppers, dispensers and shulker box blocks stay read-only (pure in-memory snapshot, zero writeback). Entities and third-party plugin menus do not respond. Stacked shulker boxes must be split before opening.
+
+**Server operators:** Container editing relies on hopper movement events. Keep the Paper world setting `hopper.disable-move-event: false`, or turn off `opening.edit-in-containers` if you need to disable these events. Before hot-unloading the plugin, disable container editing and run `/yuishulker reload` to let active edits finish saving.
 
 ## Commands
 
@@ -85,6 +88,7 @@ See the fully commented [`config.yml`](src/main/resources/config.yml). Apply cha
 | `opening.from-inventory` | `true` | Open from inventory |
 | `opening.from-vanilla-containers` | `true` | Allow operating shulker boxes in your own bottom inventory while viewing vanilla containers/workstations |
 | `opening.peek-in-containers` | `true` | Right-click shulker boxes inside real-world vanilla shared containers for read-only peeking |
+| `opening.edit-in-containers` | `true` | Allow read-write of shulker boxes inside single/double chests, trapped chests and barrels (requires `yuishulker.modify`, in-memory coordinate lock); when disabled, falls back to read-only peek |
 | `opening.from-enderchest` | `true` | Open from ender chest |
 | `opening.return-to-enderchest` | `false` | Automatically return to the ender chest after manually closing a box opened from it |
 | `opening.cursor-quick-extract` | `true` | Right-click an empty slot with a cursor shulker box to extract its first non-empty item |

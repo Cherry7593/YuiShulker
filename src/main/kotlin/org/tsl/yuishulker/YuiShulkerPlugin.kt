@@ -8,6 +8,7 @@ import org.tsl.yuishulker.command.YuiShulkerCommand
 import org.tsl.yuishulker.config.LangBundle
 import org.tsl.yuishulker.config.Messages
 import org.tsl.yuishulker.config.PluginSettings
+import org.tsl.yuishulker.listener.ContainerProtectionListener
 import org.tsl.yuishulker.listener.MoveListener
 import org.tsl.yuishulker.listener.OpenListener
 import org.tsl.yuishulker.listener.ProtectionListener
@@ -49,6 +50,7 @@ class YuiShulkerPlugin : JavaPlugin() {
         server.pluginManager.registerEvents(OpenListener(this), this)
         server.pluginManager.registerEvents(SessionGuardListener(this), this)
         server.pluginManager.registerEvents(ProtectionListener(this), this)
+        server.pluginManager.registerEvents(ContainerProtectionListener(this), this)
         quickShulkerProtocol.register()
         syncMoveListener()
 
@@ -84,13 +86,18 @@ class YuiShulkerPlugin : JavaPlugin() {
         val newSettings = PluginSettings.from(config)
         val newMessages = Messages.load(this, newSettings.language)
 
+        val previousSettings = settings
         settings = newSettings
         messages = newMessages
         reloadConfig()
 
         if (::service.isInitialized) {
             service.onSettingsChanged()
-            if (!newSettings.enabled) service.closeAllAsync()
+            if (!newSettings.enabled) {
+                service.closeAllAsync()
+            } else if (previousSettings.opening.editInContainers && !newSettings.opening.editInContainers) {
+                service.closeAllAsync(containersOnly = true)
+            }
             syncMoveListener()
         }
     }

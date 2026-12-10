@@ -1,0 +1,312 @@
+package org.tsl.yuishulker.session
+
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
+import org.bukkit.Bukkit
+import org.bukkit.GameMode
+import org.bukkit.entity.Player
+import org.bukkit.inventory.Inventory
+import org.bukkit.inventory.ItemStack
+import org.tsl.yuishulker.Permissions
+import org.tsl.yuishulker.YuiShulkerPlugin
+import org.tsl.yuishulker.core.Anchor
+import org.tsl.yuishulker.core.AnchorResolver
+import org.tsl.yuishulker.core.AnchorType
+import org.tsl.yuishulker.core.ChunkPos
+import org.tsl.yuishulker.core.ContainerLockRegistry
+import org.tsl.yuishulker.core.OpenSource
+import org.tsl.yuishulker.core.SessionToken
+import org.tsl.yuishulker.core.ShulkerSession
+import org.tsl.yuishulker.core.WritebackOutcome
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import org.tsl.yuishulker.core.ContainerWriteback
+import org.bukkit.inventory.InventoryView
+import net.kyori.adventure.text.Component
+import org.tsl.yuishulker.core.ItemFacts
+
+/** 箱子线程只接收独立物品快照；玩家线程不持有真实容器的引用。 */
+internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val service: ShulkerService) {
+    val locks = ContainerLockRegistry()
+    private val items get() = service.items
+    private val edits = ConcurrentHashMap<UUID, Edit>() // 从申请成功到最终写回完成（含未开窗及关窗后）
+    private val ticketRefs = ConcurrentHashMap<ChunkPos, Int>()
+
+    private class Edit(val session: ShulkerSession, val target: ContainerTarget) {
+        val id get() = session.sessionId
+        val pinned = mutableListOf<ChunkPos>() // 仅由坐标所属 region 线程操作
+        val writes = ContainerWriteback<Array<ItemStack?>>()
+        var tagged = false // 坐标线程确认落入真实槽后才允许写回
+        @Volatile var timer: ScheduledTask? = null
+        @Volatile var closedByDistance = false
+    }
+
+    private fun near(player: Player, target: ContainerTarget): Boolean {
+        val pos = player.location
+        if (pos.world?.uid != target.worldId) return false
+        val blocks = target.anchor.blocks
+        val dx = pos.x - (blocks.sumOf { it.x.toDouble() } / blocks.size + 0.5)
+        val dy = pos.y - (target.anchor.primary.y + 0.5)
+        val dz = pos.z - (blocks.sumOf { it.z.toDouble() } / blocks.size + 0.5)
+        return dx * dx + dy * dy + dz * dz <= 64.0
+    }
+
+    // 事件、玩家任务，或已确认为实体 owner 的区域线程才可读取可变玩家状态。
+    private fun eligible(player: Player, target: ContainerTarget): Boolean {
+        val s = plugin.settings
+        return s.enabled && s.opening.editInContainers && target.editable && player.isOnline && !player.isDead &&
+            player.hasPermission(Permissions.USE) && player.hasPermission(Permissions.MODIFY) &&
+            (s.opening.allowInCreative || player.gameMode != GameMode.CREATIVE) && near(player, target)
+    }
+
+    fun open(player: Player, target: ContainerTarget, expected: ItemStack) {
+        val now = System.currentTimeMillis()
+        val facts = items.facts(expected) ?: return
+        if (!eligible(player, target) || !service.checkAndNotifyOpen(player, facts, now)) return
+        val sourceView = player.openInventory
+        val id = UUID.randomUUID()
+        val playerId = player.uniqueId
+        val anchor = Anchor(AnchorType.CONTAINER, target.anchor.slot, target.anchor)
+        val session = ShulkerSession(playerId, id, SessionToken(service.bootId, id).encode(), anchor, false, OpenSource.INVENTORY)
+        val edit = Edit(session, target)
+        plugin.server.regionScheduler.run(plugin, target.location) { _ ->
+            if (!Bukkit.isOwnedByCurrentRegion(player) || !eligible(player, target) || player.openInventory !== sourceView ||
+                !service.checkAndNotifyOpen(player, facts, System.currentTimeMillis())
+            ) return@run
+            val inv = target.resolve() ?: return@run
+            val original = inv.getItem(anchor.slot) ?: return@run
+            if (service.hasActiveToken(original) || !locks.tryAcquire(target.anchor, id, playerId, session.token)) {
+                player.scheduler.run(plugin, { _ -> plugin.messages.actionBar(player, "player.container-in-use") }, null)
+                return@run
+            }
+            edits[id] = edit
+            var handedOff = false
+            try {
+                if (original != expected || original.amount != 1 || !items.isShulker(original)) return@run
+                pin(edit)
+                val item = service.prepareContainerItem(original)
+                val contents = items.readContents(item)
+                val title = items.customTitle(item) ?: plugin.messages.text("shulker-title")
+                items.setToken(item, session.token)
+                inv.setItem(anchor.slot, item)
+                edit.tagged = true
+                handedOff = player.scheduler.run(plugin, { _ ->
+                    attach(player, edit, sourceView, facts, contents, title)
+                }, { rollback(edit) }) != null
+            } finally {
+                if (!handedOff) complete(edit)
+            }
+        }
+    }
+
+    private fun rollback(edit: Edit) {
+        if (edit.session.tryClose()) {
+            edit.writes.seal()
+            queueFinal(edit)
+        }
+    }
+
+    private fun attach(
+        player: Player, edit: Edit, sourceView: InventoryView, facts: ItemFacts,
+        contents: Array<ItemStack?>, title: Component,
+    ) {
+        var opened = false
+        var holder: ShulkerInventoryHolder? = null
+        val session = edit.session
+        try {
+            if (edit.writes.isInvalid || session.isClosed || !eligible(player, edit.target) ||
+                player.openInventory !== sourceView || !service.checkAndNotifyOpen(player, facts, System.currentTimeMillis())
+            ) return
+            holder = ShulkerInventoryHolder(session, title)
+            holder.inventory.contents = contents
+            if (!service.registry.tryRegister(holder)) return
+            if (session.isClosed) return
+            val view = player.openInventory(holder.inventory)
+            if (view?.topInventory?.getHolder(false) !== holder || session.isClosed) return
+            edit.timer = player.scheduler.runAtFixedRate(plugin, { task ->
+                if (session.isClosed) task.cancel()
+                else if (player.openInventory.topInventory.getHolder(false) !== holder) service.closeSession(player)
+                else if (!near(player, edit.target)) {
+                    edit.closedByDistance = true
+                    service.closeSession(player)
+                }
+            }, { retire(holder) }, 10L, 10L) ?: return
+            service.cooldowns.mark(session.playerId, System.currentTimeMillis())
+            service.stats.opens.incrementAndGet()
+            opened = true
+            service.playSound(player, plugin.settings.sounds.open)
+        } finally {
+            if (!opened) {
+                try {
+                    holder?.let { h ->
+                        h.inventory.clear()
+                        service.registry.remove(h)
+                        if (player.openInventory.topInventory.getHolder(false) === h) player.closeInventory()
+                    }
+                } finally {
+                    rollback(edit)
+                }
+            }
+        }
+    }
+
+    /** 保持需要读写的区块加载到最终写回。引用计数仅在各区块所属线程上改变。 */
+    private fun pin(edit: Edit) {
+        val world = requireNotNull(edit.target.location.world)
+        for (chunk in edit.target.requiredChunks) {
+            if (ticketRefs[chunk] == null) world.addPluginChunkTicket(chunk.chunkX, chunk.chunkZ, plugin)
+            ticketRefs.merge(chunk, 1, Int::plus)
+            edit.pinned += chunk
+        }
+    }
+
+    private fun locate(edit: Edit, inventory: Inventory): Int? = AnchorResolver.resolve(
+        edit.target.anchor.slot, edit.session.token, inventory.size,
+    ) { slot -> items.facts(inventory.getItem(slot)) }
+
+    /** contents == null 用于未开窗回滚：仅剥离令牌，不覆盖任何物品。 */
+    private fun persist(edit: Edit, contents: Array<ItemStack?>?, strip: Boolean): Boolean {
+        val inv = edit.target.resolve() ?: return false
+        val slot = locate(edit, inv) ?: return false
+        val copy = inv.getItem(slot)?.clone() ?: return false
+        if (contents != null) items.writeContents(copy, contents)
+        if (strip) items.removeToken(copy)
+        inv.setItem(slot, copy)
+        return true
+    }
+
+    private fun snapshot(holder: ShulkerInventoryHolder) = holder.inventory.contents.map { it?.clone() }.toTypedArray()
+
+    fun validate(player: Player, holder: ShulkerInventoryHolder): Boolean {
+        val edit = edits[holder.sessionId] ?: return false
+        if (edit.session.isClosed || edit.writes.isInvalid) return false
+        // 距离监视器执行前也不能再做跨区域交易。仅在当前线程拥有方块时核验真实锚点。
+        if (!near(player, edit.target) || !Bukkit.isOwnedByCurrentRegion(edit.target.location)) return false
+        val inv = edit.target.resolve()
+        if (inv != null && locate(edit, inv) != null) return true
+        invalidate(player, holder, edit)
+        return false
+    }
+
+    fun write(player: Player, holder: ShulkerInventoryHolder) {
+        val edit = edits[holder.sessionId] ?: return
+        if (edit.session.isClosed || edit.writes.isInvalid) return
+        edit.writes.publish(snapshot(holder))
+        plugin.server.regionScheduler.run(plugin, edit.target.location) { _ ->
+            if (edit.session.isClosed || edit.writes.isInvalid) return@run
+            // 即使多个区域任务延迟到同一 tick，也只会写当前最新快照。
+            val contents = edit.writes.forUpdate() ?: return@run
+            if (!runCatching { persist(edit, contents, false) }.getOrDefault(false)) invalidate(player, holder, edit)
+        }
+    }
+
+    private fun invalidate(player: Player, holder: ShulkerInventoryHolder, edit: Edit) {
+        if (!edit.writes.invalidate()) return
+        player.scheduler.run(plugin, { _ ->
+            if (service.registry.get(holder.playerId) === holder) service.closeSession(player, playSound = false)
+        }, { retire(holder) }) ?: retire(holder)
+    }
+
+    fun finish(holder: ShulkerInventoryHolder): WritebackOutcome {
+        val edit = edits[holder.sessionId] ?: return WritebackOutcome.SKIPPED
+        if (!edit.session.tryClose()) return WritebackOutcome.SKIPPED
+        try {
+            edit.writes.seal(if (edit.writes.isInvalid) null else snapshot(holder))
+        } finally {
+            try {
+                edit.timer?.cancel()
+                holder.inventory.clear()
+            } finally {
+                service.registry.remove(holder) // 令牌仍受 locks 保护，直到 complete 的 finally
+                queueFinal(edit)
+            }
+        }
+        return if (edit.writes.isInvalid) WritebackOutcome.FAILED_CLOSED else WritebackOutcome.QUEUED
+    }
+
+    /** 已退休的实体没有合法玩家线程。只提交最后一次独立快照，不访问玩家或 GUI。 */
+    fun retire(holder: ShulkerInventoryHolder) {
+        val edit = edits[holder.sessionId] ?: return
+        if (!edit.session.tryClose()) return
+        edit.timer?.cancel()
+        edit.writes.seal()
+        service.registry.remove(holder)
+        queueFinal(edit)
+    }
+
+    private fun queueFinal(edit: Edit) {
+        if (!plugin.isEnabled) return // onDisable 统一处理仍在途的记录
+        try {
+            plugin.server.regionScheduler.run(plugin, edit.target.location) { _ -> complete(edit) }
+        } catch (e: RuntimeException) {
+            if (plugin.isEnabled) {
+                plugin.logger.warning("提交容器最终写回失败 ${edit.id}: ${e.message}")
+                complete(edit) // resolve 的所有权检查会拒绝跨区访问
+            }
+        }
+    }
+
+    private fun complete(edit: Edit) {
+        edit.writes.complete({ contents ->
+            if (edit.tagged) {
+                try {
+                    if (!persist(edit, contents, true) || edit.writes.isInvalid) reportInvalid(edit)
+                    else if (edit.closedByDistance && plugin.isEnabled) {
+                        Bukkit.getPlayer(edit.session.playerId)?.let { player ->
+                            player.scheduler.run(plugin, { _ -> plugin.messages.actionBar(player, "player.too-far-from-container") }, null)
+                        }
+                    }
+                } catch (e: RuntimeException) {
+                    plugin.logger.warning("容器最终写回失败 ${edit.target.worldName} ${edit.target.anchor.primary}: ${e.message}")
+                    reportInvalid(edit)
+                }
+            }
+        }, {
+            try {
+                val world = Bukkit.getWorld(edit.target.worldId)
+                for (chunk in edit.pinned) {
+                    if (ticketRefs.computeIfPresent(chunk) { _, n -> (n - 1).takeIf { it > 0 } } == null &&
+                        world != null && Bukkit.isOwnedByCurrentRegion(world, chunk.chunkX, chunk.chunkZ)
+                    ) world.removePluginChunkTicket(chunk.chunkX, chunk.chunkZ, plugin)
+                }
+            } finally {
+                locks.release(edit.id)
+                edits.remove(edit.id, edit)
+            }
+        })
+    }
+
+    private fun reportInvalid(edit: Edit) {
+        service.stats.blocked.incrementAndGet()
+        if (!plugin.isEnabled) return
+        val player = Bukkit.getPlayer(edit.session.playerId) ?: return
+        player.scheduler.run(plugin, { _ -> plugin.messages.chat(player, "player.session-invalidated") }, null)
+    }
+
+    fun closeInChunk(chunk: ChunkPos) {
+        // 区块票据通常使此路径只发生在强制卸载。包括还未开窗或已关窗、等待写回的会话。
+        for (sessionId in locks.sessionIdsInChunk(chunk)) {
+            val edit = edits[sessionId] ?: continue
+            val id = edit.session.playerId
+            val holder = service.registry.get(id)?.takeIf { it.session === edit.session }
+            if (holder == null) {
+                if (edit.session.tryClose()) edit.writes.seal()
+                if (edit.writes.finalReady) complete(edit)
+                continue
+            }
+            val player = Bukkit.getPlayer(id)
+            if (player == null) retire(holder)
+            else if (Bukkit.isOwnedByCurrentRegion(player)) {
+                service.closeSession(player)
+                complete(edit)
+            } else player.scheduler.run(plugin, { _ ->
+                if (service.registry.get(id) === holder) service.closeSession(player)
+            }, { retire(holder) }) ?: retire(holder)
+        }
+    }
+
+    fun shutdown() {
+        edits.values.toList().forEach { edit ->
+            runCatching { complete(edit) }.onFailure { plugin.logger.warning("卸载时清理容器失败 ${edit.id}: ${it.message}") }
+        }
+    }
+}

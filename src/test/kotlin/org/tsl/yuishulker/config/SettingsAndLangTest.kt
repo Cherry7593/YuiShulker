@@ -33,6 +33,7 @@ class SettingsAndLangTest {
         assertEquals("zh_CN", settings.language)
         assertTrue(settings.opening.fromHand && settings.opening.fromInventory && settings.opening.fromEnderChest)
         assertTrue(settings.opening.peekInContainers)
+        assertTrue(settings.opening.editInContainers)
         assertFalse(settings.opening.returnToEnderChest)
         assertTrue(settings.opening.cursorQuickExtract)
         assertTrue(settings.opening.cursorQuickInsert)
@@ -146,7 +147,8 @@ class SettingsAndLangTest {
             "player.no-permission", "player.disabled", "player.cooldown", "player.blacklisted-world",
             "player.banned-item", "player.nested-shulker", "player.read-only", "player.stacked-shulker",
             "player.cant-run-commands", "player.moving-disabled", "player.placing-disabled", "player.slot-locked",
-            "player.session-invalidated",
+            "player.session-invalidated", "player.container-in-use", "player.container-locked",
+            "player.too-far-from-container",
             "admin.player-only", "admin.reloaded", "admin.reload-failed", "admin.no-shulker-in-hand", "admin.cleaned",
             "admin.already-clean", "admin.usage", "admin.version", "admin.status-header", "admin.status-line-state",
             "admin.status-line-sessions", "admin.status-line-openers", "admin.state-enabled", "admin.state-disabled",

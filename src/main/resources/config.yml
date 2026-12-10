@@ -23,8 +23,12 @@ opening:
   # 自动跳过第三方插件菜单
   from-vanilla-containers: true
   # 在真实世界原版共享容器（箱子、木桶、潜影盒方块、发射器、投掷器、漏斗）内，允许空手右键潜影盒进行只读查看
-  # 纯内存只读快照，不改箱子物品、零写回，彻底避开多人抢物与漏斗冲突；想修改请先拖入自己背包
+  # 只读查看使用内存快照，不修改原物品
   peek-in-containers: true
+  # 仅单/双箱、陷阱箱、木桶内的潜影盒可直接编辑（需 yuishulker.modify），零数据库内存坐标锁；
+  # 漏斗、发射器、投掷器、方块潜影盒继续只读；关闭此项则回退为 peek-in-containers 的只读查看
+  # 要求 Paper 世界设置 hopper.disable-move-event: false；禁用漏斗搬运事件时请关闭箱内编辑
+  edit-in-containers: true
   # 在自己的末影箱界面里空手右键潜影盒打开，权限 yuishulker.open.enderchest
   from-enderchest: true
   # 从末影箱打开的潜影盒在玩家手动关闭后，是否自动切回末影箱界面（默认关闭，退出直接回到游戏画面）
