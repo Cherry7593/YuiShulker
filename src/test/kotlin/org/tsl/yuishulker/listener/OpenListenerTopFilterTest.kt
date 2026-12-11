@@ -23,7 +23,10 @@ import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryHolder
 import org.tsl.yuishulker.core.BlockPos
 import org.tsl.yuishulker.core.ChunkPos
-import org.tsl.yuishulker.session.ContainerAccess
+import org.tsl.yuishulker.core.ContainerAccess
+import org.tsl.yuishulker.session.location
+import org.tsl.yuishulker.session.requiredChunks
+import org.tsl.yuishulker.session.resolveIn
 import org.tsl.yuishulker.session.WorldContainers
 import org.tsl.yuishulker.session.WorldContainers.HolderKind
 import java.lang.reflect.Proxy
@@ -287,7 +290,7 @@ class OpenListenerTopFilterTest {
             assertEquals(setOf(s.pos), target.anchor.blocks)
             assertEquals(13, target.anchor.slot)
             assertEquals(s.world.uid, target.worldId)
-            assertLocationAt(target.location, s.pos)
+            assertLocationAt(target.anchor.primary.location(s.world.world), s.pos)
             assertSame(s.top, target.resolveIn(s.world.world, ALWAYS_READY))
         }
     }
@@ -348,7 +351,7 @@ class OpenListenerTopFilterTest {
             assertEquals(setOf(s.leftPos, s.rightPos), target.anchor.blocks)
             assertEquals(target.anchor.blocks.min(), target.anchor.primary)
             assertEquals(s.rightPos, target.anchor.primary, "x=0 half is the minimum")
-            assertLocationAt(target.location, target.anchor.primary)
+            assertLocationAt(target.anchor.primary.location(s.world.world), target.anchor.primary)
             // 返回整个 54 格大箱子而非单边
             val resolved = assertNotNull(target.resolveIn(s.world.world, ALWAYS_READY))
             assertSame(s.top, resolved)

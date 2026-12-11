@@ -18,6 +18,8 @@ import org.tsl.yuishulker.core.Anchor
 import org.tsl.yuishulker.core.AnchorType
 import org.tsl.yuishulker.core.ChunkPos
 import org.tsl.yuishulker.core.ClickGuard
+import org.tsl.yuishulker.core.CloseIntent
+import org.tsl.yuishulker.core.ContainerTarget
 import org.tsl.yuishulker.core.CooldownTracker
 import org.tsl.yuishulker.core.DenyReason
 import org.tsl.yuishulker.core.GuardContext
@@ -26,6 +28,8 @@ import org.tsl.yuishulker.core.OpenDenial
 import org.tsl.yuishulker.core.OpenRequest
 import org.tsl.yuishulker.core.OpenRules
 import org.tsl.yuishulker.core.OpenSource
+import org.tsl.yuishulker.core.ReturnRules
+import org.tsl.yuishulker.core.ReturnTarget
 import org.tsl.yuishulker.core.RuntimeStats
 import org.tsl.yuishulker.core.SessionHandle
 import org.tsl.yuishulker.core.SessionIo
@@ -150,18 +154,21 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         return if (settings.migration.cleanLegacyTags) legacy.clean(copy) ?: copy else copy
     }
 
-    fun scheduleOpen(player: Player, anchor: Anchor, source: OpenSource) {
-        player.scheduler.run(plugin, { _ -> open(player, anchor, source) }, null)
+    fun scheduleOpen(player: Player, anchor: Anchor, source: OpenSource, returnTarget: ReturnTarget?) {
+        player.scheduler.run(plugin, { _ -> open(player, anchor, source, returnTarget) }, null)
     }
 
     /** 延后一 tick 以纯内存只读快照打开共享容器中的潜影盒，绝不修改或写回原容器。 */
-    fun schedulePeek(player: Player, snapshot: ItemStack, editable: Boolean = false) {
-        player.scheduler.run(plugin, { _ -> openPreview(player, snapshot, editable) }, null)
+    fun schedulePeek(player: Player, snapshot: ItemStack, target: ContainerTarget) {
+        player.scheduler.run(plugin, { _ -> openPreview(player, snapshot, target) }, null)
     }
 
     /** 在已打开便携潜影盒时，延后一 tick 先安全保存并关闭旧会话，再打开目标潜影盒。 */
     fun scheduleSwitch(player: Player, target: Anchor, source: OpenSource) {
-        player.scheduler.run(plugin, { _ -> switchNow(player, target, source) }, null)
+        val session = registry.get(player.uniqueId)?.session ?: return
+        player.scheduler.run(plugin, { _ ->
+            if (registry.get(player.uniqueId)?.session === session) switchNow(player, target, source)
+        }, null)
     }
 
     /**
@@ -173,7 +180,7 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         if (!player.isOnline || player.isDead || !canUseSource(player, source)) return false
         val targetContainer = container(player, target.type) ?: return false
         val original = targetContainer.getItem(target.slot)
-        val current = registry.get(player.uniqueId) ?: return open(player, target, source)
+        val current = registry.get(player.uniqueId) ?: return false
         if (current.session.anchor == target) return false
 
         val now = System.currentTimeMillis()
@@ -181,13 +188,11 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         if (original == null) return false
 
         val view = player.openInventory
-        if (current.session.anchor.type == AnchorType.CONTAINER || view.topInventory.getHolder(false) !== current) {
-            closeSession(player, playSound = false)
-            return open(player, target, source)
-        }
+        if (view.topInventory.getHolder(false) !== current) return false
 
         // 先安全保存并注销旧会话，但不调用 closeInventory，保持客户端当前界面开启
-        val finishOutcome = finish(player, current, playSound = false)
+        if (current.session.anchor.type == AnchorType.CONTAINER && !containerEdits.validate(player, current)) return false
+        val finishOutcome = finish(player, current, playSound = false, intent = CloseIntent.SWITCH)
         if (finishOutcome != WritebackOutcome.WRITTEN) {
             if (player.openInventory.topInventory.getHolder(false) === current) player.closeInventory()
             return false
@@ -205,7 +210,7 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         val sessionId = UUID.randomUUID()
         val token = SessionToken(bootId, sessionId).encode()
         val readOnly = !player.hasPermission(Permissions.MODIFY)
-        val newSession = ShulkerSession(player.uniqueId, sessionId, token, target, readOnly, source)
+        val newSession = current.session.replacement(sessionId, token, target, readOnly, source)
         val oldTitle = current.title
         val newTitle = items.customTitle(item) ?: messages.text("shulker-title")
 
@@ -230,7 +235,7 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         return true
     }
 
-    fun open(player: Player, anchor: Anchor, source: OpenSource): Boolean {
+    fun open(player: Player, anchor: Anchor, source: OpenSource, returnTarget: ReturnTarget? = null): Boolean {
         val s = settings
         if (!player.isOnline || !canUseSource(player, source)) return false
 
@@ -247,7 +252,7 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         val sessionId = UUID.randomUUID()
         val token = SessionToken(bootId, sessionId).encode()
         val readOnly = !player.hasPermission(Permissions.MODIFY)
-        val session = ShulkerSession(player.uniqueId, sessionId, token, anchor, readOnly, source)
+        val session = ShulkerSession(player.uniqueId, sessionId, token, anchor, readOnly, source, returnTarget)
         val title = items.customTitle(item) ?: messages.text("shulker-title")
         val holder = ShulkerInventoryHolder(session, title)
         holder.inventory.setContents(items.readContents(item))
@@ -273,9 +278,9 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
      * 以纯内存只读模式查看共享容器内的潜影盒：
      * 不给原物品写令牌、不修改原容器、关闭时零写回，彻底避开多人并发与漏斗冲突。
      */
-    fun openPreview(player: Player, snapshot: ItemStack, editable: Boolean = false): Boolean {
+    private fun openPreview(player: Player, snapshot: ItemStack, target: ContainerTarget): Boolean {
         val s = settings
-        if (!player.isOnline || !canPeekInContainers(player, editable)) return false
+        if (!player.isOnline || !canPeekInContainers(player, target.editable)) return false
         val now = System.currentTimeMillis()
         if (!checkAndNotifyOpen(player, items.facts(snapshot), now)) return false
 
@@ -288,6 +293,7 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
             anchor = Anchor.preview(),
             readOnly = true,
             source = OpenSource.INVENTORY,
+            returnTarget = ReturnTarget.Container(target),
         )
         val title = items.customTitle(snapshot) ?: messages.text("shulker-title")
         val holder = ShulkerInventoryHolder(session, title)
@@ -480,26 +486,30 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         if (holder.session.anchor.type == AnchorType.CONTAINER) containerEdits.validate(player, holder)
         else lifecycle.validate(holder, BukkitSessionIo(player, holder))
 
-    fun finish(player: Player, holder: ShulkerInventoryHolder, playSound: Boolean): WritebackOutcome {
-        val outcome = if (holder.session.anchor.type == AnchorType.CONTAINER) containerEdits.finish(holder)
+    fun finish(
+        player: Player, holder: ShulkerInventoryHolder, playSound: Boolean, intent: CloseIntent = CloseIntent.OTHER,
+    ): WritebackOutcome {
+        val session = holder.session
+        val outcome = if (session.anchor.type == AnchorType.CONTAINER) containerEdits.finish(holder, intent)
         else lifecycle.finish(holder, BukkitSessionIo(player, holder))
         if (playSound && (outcome == WritebackOutcome.WRITTEN || outcome == WritebackOutcome.QUEUED)) {
             playSound(player, settings.sounds.close)
         }
+        if (ReturnRules.canReturn(intent, outcome)) scheduleReturn(player, session.returnTarget)
         return outcome
     }
 
-    /** 从末影箱打开的潜影盒在玩家手动正常关闭后，延后一 tick 切回其末影箱。 */
-    fun maybeReturnToEnderChest(player: Player, session: ShulkerSession) {
-        if (!shouldReturnToEnderChest(settings, session.source)) return
-        if (!player.isOnline || player.isDead) return
+    /** 也可从箱子线程提交；所有玩家状态一律在下一 tick 的玩家线程复核。 */
+    internal fun scheduleReturn(player: Player, target: ReturnTarget?) {
+        if (target == null || !plugin.isEnabled || !ReturnRules.enabled(settings, target)) return
         player.scheduler.run(
             plugin,
             { _ ->
-                if (!player.isOnline || player.isDead) return@run
+                if (!ReturnRules.enabled(settings, target)) return@run
+                if (!player.isOnline || player.isDead || player.gameMode == GameMode.SPECTATOR) return@run
                 if (registry.has(player.uniqueId)) return@run
                 if (player.openInventory.topInventory.type != InventoryType.CRAFTING) return@run
-                player.openInventory(player.enderChest)
+                ParentViews.reopen(player, target)
             },
             null,
         )
@@ -690,10 +700,6 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         private const val QUICK_EXTRACT_SOUND = "minecraft:item.bundle.remove_one"
         private const val QUICK_INSERT_SOUND = "minecraft:item.bundle.insert"
         private const val QUICK_INSERT_FAIL_SOUND = "minecraft:item.bundle.insert_fail"
-
-        internal fun shouldReturnToEnderChest(settings: PluginSettings, source: OpenSource): Boolean =
-            settings.enabled && settings.opening.fromEnderChest && settings.opening.returnToEnderChest &&
-                source == OpenSource.ENDER_CHEST
 
         internal fun canCursorQuickExtract(
             settings: PluginSettings,

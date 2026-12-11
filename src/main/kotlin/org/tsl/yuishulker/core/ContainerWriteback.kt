@@ -26,9 +26,9 @@ internal class ContainerWriteback<T : Any> {
     fun forUpdate(): T? = latest.takeUnless { isInvalid || finalReady }
 
     /** 未曾开窗或失效时只剥令牌。无论存储成功、失效、抛错，锁都恰好在最终操作之后释放一次。 */
-    fun complete(persist: (T?) -> Unit, release: () -> Unit) {
-        if (!completed.compareAndSet(false, true)) return
-        try {
+    fun <R> complete(persist: (T?) -> R, release: () -> Unit): R? {
+        if (!completed.compareAndSet(false, true)) return null
+        return try {
             persist(latest.takeUnless { isInvalid })
         } finally {
             release()

@@ -23,12 +23,17 @@ import org.tsl.yuishulker.Permissions
 import org.tsl.yuishulker.YuiShulkerPlugin
 import org.tsl.yuishulker.core.Anchor
 import org.tsl.yuishulker.core.OpenSource
+import org.tsl.yuishulker.core.ReturnRules
+import org.tsl.yuishulker.core.ReturnTarget
+import org.tsl.yuishulker.session.ParentViews
 import org.tsl.yuishulker.session.QuickInsertResult
 import org.tsl.yuishulker.session.ShulkerInventoryHolder
 import org.tsl.yuishulker.session.WorldContainers
 
 /** 共享容器内右键潜影盒时的处理方式。 */
 internal enum class ContainerClickMode { EDIT, PEEK, NONE }
+
+internal data class OpeningContext(val source: OpenSource, val returnTarget: ReturnTarget? = null)
 
 /**
  * 打开入口：手持右键空气、自身背包界面右键、自身末影箱界面右键，
@@ -131,19 +136,19 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
                 }
                 ContainerClickMode.PEEK -> {
                     event.isCancelled = true
-                    service.schedulePeek(player, current.clone(), target.editable)
+                    service.schedulePeek(player, current.clone(), target)
                 }
                 ContainerClickMode.NONE -> Unit
             }
             return
         }
 
-        val (anchor, source) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
-        if (!service.canUseSource(player, source)) return
+        val (anchor, context) = resolveInventoryTarget(player, top, clicked, event.slot, captureParent = true) ?: return
+        if (!service.canUseSource(player, context.source)) return
 
         event.isCancelled = true
         // 点击事件内不能直接切换界面，延后到玩家线程的下一 tick 并在届时重新校验物品
-        service.scheduleOpen(player, anchor, source)
+        service.scheduleOpen(player, anchor, context.source, context.returnTarget)
     }
 
     private fun handleCursorQuickExtract(
@@ -154,8 +159,8 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
     ) {
         if (service.registry.has(player.uniqueId)) return
         if (!isQuickSlot(clicked is PlayerInventory, event.slotType, event.slot, clicked.size)) return
-        val (_, source) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
-        val result = service.quickExtractFromCursor(player, cursor, source) ?: return
+        val (_, context) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
+        val result = service.quickExtractFromCursor(player, cursor, context.source) ?: return
 
         event.isCancelled = true
         clicked.setItem(event.slot, result.extractedItem)
@@ -172,8 +177,8 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
     ) {
         if (service.registry.has(player.uniqueId)) return
         if (!isQuickSlot(clicked is PlayerInventory, event.slotType, event.slot, clicked.size)) return
-        val (_, source) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
-        when (val result = service.quickInsert(player, shulker, incoming, source)) {
+        val (_, context) = resolveInventoryTarget(player, event.view.topInventory, clicked, event.slot) ?: return
+        when (val result = service.quickInsert(player, shulker, incoming, context.source)) {
             null -> return
             is QuickInsertResult.Denied -> {
                 event.isCancelled = true
@@ -200,25 +205,15 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
         top: Inventory,
         clicked: Inventory,
         slot: Int,
-    ): Pair<Anchor, OpenSource>? = when (top.type) {
-        InventoryType.CRAFTING, InventoryType.PLAYER -> {
-            if (clicked.type != InventoryType.PLAYER) null
-            else Anchor.playerInventory(slot) to OpenSource.INVENTORY
+        captureParent: Boolean = false,
+    ): Pair<Anchor, OpeningContext>? {
+        val anchor = when {
+            clicked.type == InventoryType.PLAYER -> Anchor.playerInventory(slot)
+            top.type == InventoryType.ENDER_CHEST && clicked == top -> Anchor.enderChest(slot)
+            else -> return null
         }
-        InventoryType.ENDER_CHEST -> {
-            if (!isOwnEnderChest(player, top)) null
-            else when {
-                clicked == top -> Anchor.enderChest(slot) to OpenSource.ENDER_CHEST
-                clicked.type == InventoryType.PLAYER -> Anchor.playerInventory(slot) to OpenSource.ENDER_CHEST
-                else -> null
-            }
-        }
-        else -> {
-            if (!plugin.settings.opening.fromVanillaContainers) null
-            else if (clicked.type != InventoryType.PLAYER) null
-            else if (!isAllowedVanillaTop(top)) null
-            else Anchor.playerInventory(slot) to OpenSource.INVENTORY
-        }
+        val context = openingContext(player, top, plugin.settings.opening.fromVanillaContainers, captureParent) ?: return null
+        return anchor to context
     }
 
     /** 共享容器内编辑：总开关、`edit-in-containers`、沿用 `yuishulker.use` + `yuishulker.modify` 与创造模式规则。 */
@@ -237,33 +232,9 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
     @Suppress("DEPRECATION")
     private fun isInteractable(type: org.bukkit.Material): Boolean = type.isInteractable
 
-    /** 只认玩家自己的真实末影箱，其他插件伪造的 ENDER_CHEST 菜单一律不处理。 */
-    private fun isOwnEnderChest(player: Player, top: Inventory): Boolean =
-        top == player.enderChest
-
     companion object {
         /** 容易被插件拿来伪装自定义菜单的容器类型：必须绑定真实世界坐标与原版容器持有者。 */
         private val WORLD_BOUND_CONTAINERS = WorldContainers.TOP_TYPES
-
-        /** 原版工作方块、熔炉与交易界面（含原版便携工作台）：排除第三方自定义持有者即可放行。 */
-        private val VANILLA_WORKSTATIONS = setOf(
-            "WORKBENCH",
-            "ANVIL",
-            "ENCHANTING",
-            "FURNACE",
-            "BLAST_FURNACE",
-            "SMOKER",
-            "BREWING",
-            "GRINDSTONE",
-            "STONECUTTER",
-            "SMITHING",
-            "CARTOGRAPHY",
-            "LOOM",
-            "BEACON",
-            "CRAFTER",
-            "MERCHANT",
-            "LECTERN",
-        )
 
         /**
          * 上方共享容器廉价预筛（不触碰方块）：仅方块/大箱子持有者，实体、第三方、会话持有者一律排除。
@@ -271,16 +242,32 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
          */
         internal fun isAllowedWorldContainerTop(top: Inventory): Boolean = WorldContainers.isCandidateTop(top)
 
-        internal fun isAllowedVanillaTop(top: Inventory): Boolean {
-            if (top.type.name in WORLD_BOUND_CONTAINERS) return WorldContainers.capture(top, 0) != null
+        /** 右键与 Quick Shulker 共用来源判定，点击当下捕获，避免下一 tick 误记别的界面。 */
+        internal fun openingContext(
+            player: Player, top: Inventory, fromVanilla: Boolean, captureParent: Boolean = true,
+        ): OpeningContext? {
+            when (top.type) {
+                InventoryType.CRAFTING, InventoryType.PLAYER -> return OpeningContext(OpenSource.INVENTORY)
+                InventoryType.ENDER_CHEST -> return if (top == player.enderChest) {
+                    OpeningContext(OpenSource.ENDER_CHEST, ReturnTarget.EnderChest)
+                } else null
+                else -> if (!fromVanilla) return null
+            }
+            if (top.type.name in WORLD_BOUND_CONTAINERS) {
+                val target = WorldContainers.capture(top, 0) ?: return null
+                return OpeningContext(OpenSource.INVENTORY, ReturnTarget.Container(target))
+            }
             val holder = top.getHolder(false)
-            return isAllowedVanillaTop(
+            val allowed = isAllowedVanillaTop(
                 typeName = top.type.name,
                 hasLocation = top.location != null,
                 isNullHolder = holder == null,
                 isVanillaHolder = isVanillaHolder(holder),
                 isShulkerSession = holder is ShulkerInventoryHolder,
             )
+            if (!allowed) return null
+            val target = if (captureParent) ParentViews.workstation(player, top) else null
+            return OpeningContext(OpenSource.INVENTORY, target)
         }
 
         internal fun isAllowedVanillaTop(
@@ -294,7 +281,7 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             if (typeName in WORLD_BOUND_CONTAINERS) {
                 return hasLocation && isVanillaHolder
             }
-            if (typeName in VANILLA_WORKSTATIONS) {
+            if (ReturnRules.isWorkstation(typeName) || typeName == "MERCHANT" || typeName == "LECTERN") {
                 return isNullHolder || isVanillaHolder
             }
             return false

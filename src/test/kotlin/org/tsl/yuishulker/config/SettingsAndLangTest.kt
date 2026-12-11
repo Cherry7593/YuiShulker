@@ -35,6 +35,8 @@ class SettingsAndLangTest {
         assertTrue(settings.opening.peekInContainers)
         assertTrue(settings.opening.editInContainers)
         assertFalse(settings.opening.returnToEnderChest)
+        assertTrue(settings.opening.returnToWorkstation)
+        assertTrue(settings.opening.returnToContainer)
         assertTrue(settings.opening.cursorQuickExtract)
         assertTrue(settings.opening.cursorQuickInsert)
         assertTrue(settings.opening.quickShulkerProtocol)
@@ -48,6 +50,18 @@ class SettingsAndLangTest {
         assertTrue(settings.restrictions.blacklistedWorlds.worlds.isEmpty())
         assertTrue(settings.migration.cleanLegacyTags)
         assertEquals(listOf("AxShulkers-UUID"), settings.migration.legacyKeys)
+    }
+
+    @Test
+    fun `old configs inherit enabled returns and each switch can be overridden separately`() {
+        val old = yaml("opening:\n  return-to-enderchest: true")
+        val defaults = PluginSettings.from(old).opening
+        assertTrue(defaults.returnToEnderChest && defaults.returnToWorkstation && defaults.returnToContainer)
+        old.set("opening.return-to-workstation", false)
+        assertEquals(defaults.copy(returnToWorkstation = false), PluginSettings.from(old).opening)
+        old.set("opening.return-to-workstation", null)
+        old.set("opening.return-to-container", false)
+        assertEquals(defaults.copy(returnToContainer = false), PluginSettings.from(old).opening)
     }
 
     @Test

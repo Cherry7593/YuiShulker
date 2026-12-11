@@ -57,7 +57,11 @@ class ShulkerSession(
     anchor: Anchor,
     val readOnly: Boolean,
     val source: OpenSource = OpenSource.HAND,
+    val returnTarget: ReturnTarget? = null,
 ) {
+    fun replacement(id: UUID, token: String, target: Anchor, readOnly: Boolean, source: OpenSource) =
+        ShulkerSession(playerId, id, token, target, readOnly, source, returnTarget)
+
     @Volatile
     var anchor: Anchor = anchor
         internal set

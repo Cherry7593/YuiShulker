@@ -85,21 +85,15 @@ class RulesTest {
     }
 
     @Test
-    fun `return to ender chest only triggers for ender chest sessions when enabled`() {
+    fun `return to ender chest respects master and ender chest switches`() {
         val defaults = PluginSettings()
-        assertFalse(ShulkerService.shouldReturnToEnderChest(defaults, OpenSource.ENDER_CHEST))
+        val target = ReturnTarget.EnderChest
+        assertFalse(ReturnRules.enabled(defaults, target))
 
         val enabled = defaults.copy(opening = defaults.opening.copy(returnToEnderChest = true))
-        assertTrue(ShulkerService.shouldReturnToEnderChest(enabled, OpenSource.ENDER_CHEST))
-        assertFalse(ShulkerService.shouldReturnToEnderChest(enabled, OpenSource.HAND))
-        assertFalse(ShulkerService.shouldReturnToEnderChest(enabled, OpenSource.INVENTORY))
-        assertFalse(
-            ShulkerService.shouldReturnToEnderChest(
-                enabled.copy(opening = enabled.opening.copy(fromEnderChest = false)),
-                OpenSource.ENDER_CHEST,
-            ),
-        )
-        assertFalse(ShulkerService.shouldReturnToEnderChest(enabled.copy(enabled = false), OpenSource.ENDER_CHEST))
+        assertTrue(ReturnRules.enabled(enabled, target))
+        assertFalse(ReturnRules.enabled(enabled.copy(opening = enabled.opening.copy(fromEnderChest = false)), target))
+        assertFalse(ReturnRules.enabled(enabled.copy(enabled = false), target))
     }
 
     @Test

@@ -14,113 +14,50 @@ import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryHolder
 import org.tsl.yuishulker.core.BlockPos
 import org.tsl.yuishulker.core.ChunkPos
+import org.tsl.yuishulker.core.ContainerAccess
 import org.tsl.yuishulker.core.ContainerAnchor
-import java.util.UUID
+import org.tsl.yuishulker.core.ContainerTarget
 import kotlin.math.abs
 import org.bukkit.block.data.type.Chest as ChestData
-
-/** 世界容器内潜影盒的访问级别。 */
-enum class ContainerAccess {
-    /** 真实箱子（单/大）、陷阱箱、木桶：可编辑。 */
-    EDITABLE,
-
-    /** 潜影盒方块、发射器、投掷器、漏斗：仅可只读查看。 */
-    READ_ONLY,
-}
 
 /** 区块就绪判定：所有区块已加载且归当前区域线程所有。测试可注入替身。 */
 internal typealias ChunkGate = (World, Set<ChunkPos>) -> Boolean
 
-/**
- * 捕获到的真实世界容器目标。
- * 仅保存纯数据锚点与校验签名，不持有任何 Inventory/BlockState 引用；每次 [resolve] 都重新查询真实容器。
- *
- * - [anchor]：`primary` 恒为 `blocks.min()`；`slot` 为完整上方栏原始下标（大箱子 0..53）；
- * - [location]：归一化为 `anchor.primary` 的方块坐标（与点击的是哪一半无关）。
- */
-class ContainerTarget internal constructor(
-    val anchor: ContainerAnchor,
-    val access: ContainerAccess,
-    /** 方块材质名（大箱子两半相同）。 */
-    val material: String,
-    /** 整个容器格数：单体为自身格数，大箱子为 54。 */
-    val size: Int,
-    world: World,
-    /** 单体箱子签名；非箱子为 `null`，大箱子不用。 */
-    private val singleState: String?,
-    /** 大箱子左/右半坐标与签名；单体容器为 `null`。 */
-    private val layout: DoubleLayout?,
-) {
-    internal data class DoubleLayout(
-        val left: BlockPos,
-        val right: BlockPos,
-        val leftState: String,
-        val rightState: String,
-    )
+internal fun BlockPos.location(world: World) = Location(world, x.toDouble(), y.toDouble(), z.toDouble())
 
-    val worldId: UUID get() = anchor.primary.worldId
-    val worldName: String = world.name
+internal val ContainerTarget.requiredChunks: Set<ChunkPos>
+    get() = WorldContainers.requiredChunks(anchor.blocks, chestLike = material in WorldContainers.CHEST_MATERIALS)
 
-    val editable: Boolean get() = access == ContainerAccess.EDITABLE
+/** 每次重新定位整个真实容器。世界、区块所属、材质、大小、双箱布局任一不符即拒绝。 */
+internal fun ContainerTarget.resolve(): Inventory? {
+    val world = Bukkit.getWorld(worldId) ?: return null
+    return resolveIn(world, WorldContainers::chunksReady)
+}
 
-    val isDouble: Boolean get() = layout != null
-
-    private val primaryLocation: Location =
-        Location(world, anchor.primary.x.toDouble(), anchor.primary.y.toDouble(), anchor.primary.z.toDouble())
-
-    /** 归一化的 [ContainerAnchor.primary] 世界坐标；每次返回独立拷贝。 */
-    val location: Location get() = primaryLocation.clone()
-
-    /** 访问该容器前必须就绪的区块。 */
-    val requiredChunks: Set<ChunkPos> =
-        WorldContainers.requiredChunks(anchor.blocks, chestLike = material in WorldContainers.CHEST_MATERIALS)
-
-    /**
-     * 重新查询并返回**整个**真实容器（大箱子返回 54 格合并容器），以 [ContainerAnchor.slot] 原始下标寻址，
-     * 以便调用方先查原槽、再按令牌扫描同一容器。
-     *
-     * 必须在拥有该容器区块的区域线程调用。以下任一情况返回 `null`，调用方应按失败即关处理：
-     * 世界已卸载、相关区块未加载（绝不触发重新加载）、不归当前区域线程所有、材质改变、
-     * 方块实体缺失、容器格数变化、单体/大箱子拓扑或左右顺序改变。
-     */
-    fun resolve(): Inventory? {
-        val world = runCatching { Bukkit.getWorld(worldId) }.getOrNull() ?: return null
-        return resolveIn(world, WorldContainers::chunksReady)
-    }
-
-    internal fun resolveIn(world: World, ready: ChunkGate): Inventory? = runCatching {
-        resolveUnchecked(world, ready)
-    }.getOrNull()
-
-    private fun resolveUnchecked(world: World, ready: ChunkGate): Inventory? {
-        if (world.uid != worldId) return null
-        if (anchor.slot !in 0 until size) return null
-        if (!ready(world, requiredChunks)) return null
-
-        if (layout == null) {
-            val pos = anchor.primary
-            val block = world.getBlockAt(pos.x, pos.y, pos.z)
-            if (block.type.name != material) return null
-            if (WorldContainers.chestSignature(block) != singleState) return null
-            val state = block.getState(false) as? Container ?: return null
-            val live = state.inventory
-            if (live is DoubleChestInventory || live.size != size) return null
-            return live
-        }
-
-        val leftBlock = world.getBlockAt(layout.left.x, layout.left.y, layout.left.z)
-        val rightBlock = world.getBlockAt(layout.right.x, layout.right.y, layout.right.z)
-        if (leftBlock.type.name != material || rightBlock.type.name != material) return null
-        if (WorldContainers.chestSignature(leftBlock) != layout.leftState) return null
-        if (WorldContainers.chestSignature(rightBlock) != layout.rightState) return null
-        val leftState = leftBlock.getState(false) as? Chest ?: return null
-        val live = leftState.inventory as? DoubleChestInventory ?: return null
-        if (live.size != size) return null
-        if (WorldContainers.sidePos(live.leftSide) != layout.left) return null
-        if (WorldContainers.sidePos(live.rightSide) != layout.right) return null
+internal fun ContainerTarget.resolveIn(world: World, ready: ChunkGate): Inventory? = runCatching {
+    if (world.uid != worldId || anchor.slot !in 0 until size || !ready(world, requiredChunks)) return null
+    if (layout == null) {
+        val pos = anchor.primary
+        val block = world.getBlockAt(pos.x, pos.y, pos.z)
+        if (block.type.name != material || WorldContainers.chestSignature(block) != singleState) return null
+        val state = block.getState(false) as? Container ?: return null
+        val live = state.inventory
+        if (live is DoubleChestInventory || live.size != size) return null
         return live
     }
-}
+
+    val leftBlock = world.getBlockAt(layout.left.x, layout.left.y, layout.left.z)
+    val rightBlock = world.getBlockAt(layout.right.x, layout.right.y, layout.right.z)
+    if (leftBlock.type.name != material || rightBlock.type.name != material) return null
+    if (WorldContainers.chestSignature(leftBlock) != layout.leftState) return null
+    if (WorldContainers.chestSignature(rightBlock) != layout.rightState) return null
+    val leftState = leftBlock.getState(false) as? Chest ?: return null
+    val live = leftState.inventory as? DoubleChestInventory ?: return null
+    if (live.size != size) return null
+    if (WorldContainers.sidePos(live.leftSide) != layout.left) return null
+    if (WorldContainers.sidePos(live.rightSide) != layout.right) return null
+    live
+}.getOrNull()
 
 /**
  * 真实世界原版容器的识别与重新定位（Bukkit 适配层）。
@@ -239,7 +176,7 @@ object WorldContainers {
         if (live is DoubleChestInventory || live != top || live.size != top.size) return null
 
         val anchor = ContainerAnchor.single(pos, slot)
-        return ContainerTarget(anchor, access, material, live.size, world, signature, layout = null)
+        return ContainerTarget(anchor, access, material, live.size, world.name, signature, layout = null)
     }
 
     private fun captureDouble(top: DoubleChestInventory, typeName: String, slot: Int, ready: ChunkGate): ContainerTarget? {
@@ -277,7 +214,7 @@ object WorldContainers {
         // 归一化：primary 恒为 blocks.min()，与点击的是哪一半无关；slot 保留合并界面原始下标 0..53
         val anchor = ContainerAnchor.double(leftPos, rightPos, slot)
         val layout = ContainerTarget.DoubleLayout(leftPos, rightPos, leftSignature, rightSignature)
-        return ContainerTarget(anchor, access, material, live.size, world, singleState = null, layout = layout)
+        return ContainerTarget(anchor, access, material, live.size, world.name, singleState = null, layout = layout)
     }
 
     // ---- Bukkit 适配小工具 ----

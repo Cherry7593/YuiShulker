@@ -18,7 +18,7 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
   - Session markers left behind by a crash are detected and cleaned on the next open or with `/yuishulker clean`
 - **Smooth quality-of-life touches**
   - Right-click another shulker box in your own bottom inventory while a box is already open to seamlessly switch without closing the screen first
-  - Optional auto-return to your ender chest after manually closing a box opened from it (off by default)
+  - Manually closing a box takes you back to the original vanilla workstation or shared container by default. Ender chests are opt-in. Switching boxes never takes you back through earlier boxes. World blocks must still be valid and within 8 blocks
   - Right-click an empty player or ender chest slot while holding a shulker box on the cursor to atomically extract its first non-empty item (empty boxes fall back to normal placement), and use **bidirectional quick insert** (right-click a filled slot with a cursor shulker box, or right-click a shulker box with an item on the cursor) to stack items straight in with full anti-nesting and blacklist checks
   - Right-click shulker boxes in your own bottom inventory while viewing vanilla containers or workstations, or edit different slots of the same double chest concurrently. Entity inventories and third-party plugin menus are excluded
   - Built-in **Quick Shulker** client mod protocol support: open held or hovered shulker boxes via keybind, seamlessly switch to another box in your inventory, and press again on the active box to close and return to your inventory (shulker boxes only, zero NMS)
@@ -93,6 +93,8 @@ See the fully commented [`config.yml`](src/main/resources/config.yml). Apply cha
 | `opening.edit-in-containers` | `true` | Allow read-write of shulker boxes inside single/double chests, trapped chests and barrels (requires `yuishulker.modify`, in-memory coordinate lock); when disabled, falls back to read-only peek |
 | `opening.from-enderchest` | `true` | Open from ender chest |
 | `opening.return-to-enderchest` | `false` | Automatically return to the ender chest after manually closing a box opened from it |
+| `opening.return-to-workstation` | `true` | Return to the original crafting table, anvil, furnace or other supported workstation on manual close. Excludes trading and lecterns |
+| `opening.return-to-container` | `true` | Return to the original shared container on manual close after editing, previewing or opening a box in your own inventory. Edits are saved and unlocked before returning |
 | `opening.cursor-quick-extract` | `true` | Right-click an empty slot with a cursor shulker box to extract its first non-empty item |
 | `opening.cursor-quick-insert` | `true` | Bidirectional right-click quick insert between cursor and shulker box |
 | `opening.quickshulker-protocol` | `true` | Compatibility with the Quick Shulker client mod protocol (shulker boxes only) |

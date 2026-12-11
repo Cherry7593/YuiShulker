@@ -66,29 +66,11 @@ class QuickShulkerProtocol(private val plugin: YuiShulkerPlugin) : PluginMessage
         val target = player.inventory.getItem(invSlot)
         if (!service.items.isShulker(target)) return
 
-        val source = resolveOpenSource(player, invSlot) ?: return
-        service.open(player, anchor, source)
-    }
-
-    private fun resolveOpenSource(player: Player, invSlot: Int): OpenSource? {
-        val top = player.openInventory.topInventory
-        return when (top.type) {
-            InventoryType.CRAFTING, InventoryType.PLAYER -> {
-                val isHeld = invSlot == player.inventory.heldItemSlot || invSlot == Anchor.OFFHAND_SLOT
-                if (isHeld && service.canUseSource(player, OpenSource.HAND)) OpenSource.HAND
-                else OpenSource.INVENTORY
-            }
-            InventoryType.ENDER_CHEST -> {
-                if (top == player.enderChest) OpenSource.ENDER_CHEST else null
-            }
-            else -> {
-                if (plugin.settings.opening.fromVanillaContainers && OpenListener.isAllowedVanillaTop(top)) {
-                    OpenSource.INVENTORY
-                } else {
-                    null
-                }
-            }
-        }
+        val context = OpenListener.openingContext(player, view.topInventory, settings.opening.fromVanillaContainers) ?: return
+        val isHeld = invSlot == player.inventory.heldItemSlot || invSlot == Anchor.OFFHAND_SLOT
+        val ownInventory = view.topInventory.type == InventoryType.CRAFTING || view.topInventory.type == InventoryType.PLAYER
+        val source = if (ownInventory && isHeld && service.canUseSource(player, OpenSource.HAND)) OpenSource.HAND else context.source
+        service.open(player, anchor, source, context.returnTarget)
     }
 
     private fun sendOpenInventory(player: Player) {
