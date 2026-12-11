@@ -1,3 +1,5 @@
+<p><img src="docs/icon.svg" alt="YuiShulker" width="64" height="64" /></p>
+
 # YuiShulker
 
 [English](README.en.md) · 简体中文

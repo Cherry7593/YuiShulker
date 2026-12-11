@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" stroke-linejoin="miter">
+  <path d="M10 1.5H62.5V54L54 62.5H1.5V10Z" fill="#fafafa" stroke="#cfd3dc" stroke-width="1.5" />
+  <path d="M55 1.5H62.5V9M1.5 55V62.5H9" fill="none" stroke="#1e2026" stroke-width="2" />
+  <!-- 上盖（略抬起） -->
+  <path d="M15 24V16L19 12H45L49 16V24H15Z" fill="#1e2026" />
+  <path d="M22 16.5H42" stroke="#fafafa" stroke-width="1.8" stroke-linecap="square" />
+  <!-- 下盒 -->
+  <path d="M15 40H49V48L45 52H19L15 48V40Z" fill="#1e2026" />
+  <path d="M24 46H40" stroke="#9ea3b0" stroke-width="1.6" stroke-linecap="square" />
+  <!-- 中间开合缝隙框线 -->
+  <path d="M17 24V40M47 24V40" stroke="#1e2026" stroke-width="2" />
+  <!-- 潜影紫核心菱形与锁扣 -->
+  <path d="M32 25L39.5 32L32 39L24.5 32Z" fill="#9333ea" />
+  <rect x="30" y="30" width="4" height="4" fill="#fafafa" />
+</svg>
