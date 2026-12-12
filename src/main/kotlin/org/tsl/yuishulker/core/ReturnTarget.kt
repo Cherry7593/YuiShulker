@@ -11,6 +11,23 @@ sealed interface ReturnTarget {
     data class Container(val target: ContainerTarget) : ReturnTarget
 }
 
+/** 玩家可单独配置的关盒自动返回场景。 */
+enum class ReturnScope(val commandKey: String, val pdcKey: String, val langKey: String) {
+    WORKSTATION("workstation", "return_workstation", "player.return-scope-workstation"),
+    CONTAINER("container", "return_container", "player.return-scope-container"),
+    ENDERCHEST("enderchest", "return_enderchest", "player.return-scope-enderchest");
+
+    companion object {
+        fun of(target: ReturnTarget): ReturnScope = when (target) {
+            is ReturnTarget.Workstation -> WORKSTATION
+            is ReturnTarget.Container -> CONTAINER
+            ReturnTarget.EnderChest -> ENDERCHEST
+        }
+
+        fun parse(raw: String): ReturnScope? = entries.firstOrNull { it.commandKey.equals(raw, ignoreCase = true) }
+    }
+}
+
 enum class ContainerAccess { EDITABLE, READ_ONLY }
 
 /** 真实容器的定位签名。双箱保留合并后的原始槽位与左右布局，主坐标取较小的一半。 */
@@ -71,11 +88,23 @@ object ReturnRules {
         else -> null
     }
 
-    fun enabled(settings: PluginSettings, target: ReturnTarget): Boolean = settings.enabled && when (target) {
-        ReturnTarget.EnderChest -> settings.opening.fromEnderChest && settings.opening.returnToEnderChest
-        is ReturnTarget.Workstation -> settings.opening.returnToWorkstation
-        is ReturnTarget.Container -> settings.opening.returnToContainer
+    fun globallyAllowed(settings: PluginSettings, target: ReturnTarget): Boolean =
+        settings.enabled && (target != ReturnTarget.EnderChest || settings.opening.fromEnderChest)
+
+    fun defaultEnabled(settings: PluginSettings, scope: ReturnScope): Boolean = when (scope) {
+        ReturnScope.ENDERCHEST -> settings.opening.returnToEnderChest
+        ReturnScope.WORKSTATION -> settings.opening.returnToWorkstation
+        ReturnScope.CONTAINER -> settings.opening.returnToContainer
     }
+
+    fun effectiveEnabled(settings: PluginSettings, scope: ReturnScope, override: Boolean? = null): Boolean {
+        if (!settings.enabled) return false
+        if (scope == ReturnScope.ENDERCHEST && !settings.opening.fromEnderChest) return false
+        return override ?: defaultEnabled(settings, scope)
+    }
+
+    fun enabled(settings: PluginSettings, target: ReturnTarget, override: Boolean? = null): Boolean =
+        effectiveEnabled(settings, ReturnScope.of(target), override)
 
     fun canReturn(intent: CloseIntent, outcome: WritebackOutcome, closedByDistance: Boolean = false): Boolean =
         intent == CloseIntent.PLAYER && !closedByDistance && outcome == WritebackOutcome.WRITTEN

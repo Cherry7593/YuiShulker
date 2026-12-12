@@ -29,6 +29,7 @@ import org.tsl.yuishulker.core.OpenRequest
 import org.tsl.yuishulker.core.OpenRules
 import org.tsl.yuishulker.core.OpenSource
 import org.tsl.yuishulker.core.ReturnRules
+import org.tsl.yuishulker.core.ReturnScope
 import org.tsl.yuishulker.core.ReturnTarget
 import org.tsl.yuishulker.core.RuntimeStats
 import org.tsl.yuishulker.core.SessionHandle
@@ -499,13 +500,14 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         return outcome
     }
 
-    /** 也可从箱子线程提交；所有玩家状态一律在下一 tick 的玩家线程复核。 */
+    /** 也可从箱子线程提交；玩家个人偏好与状态一律在下一 tick 的玩家线程复核。 */
     internal fun scheduleReturn(player: Player, target: ReturnTarget?) {
-        if (target == null || !plugin.isEnabled || !ReturnRules.enabled(settings, target)) return
+        if (target == null || !plugin.isEnabled || !ReturnRules.globallyAllowed(settings, target)) return
         player.scheduler.run(
             plugin,
             { _ ->
-                if (!ReturnRules.enabled(settings, target)) return@run
+                val override = plugin.preferences.get(player, ReturnScope.of(target))
+                if (!ReturnRules.enabled(settings, target, override)) return@run
                 if (!player.isOnline || player.isDead || player.gameMode == GameMode.SPECTATOR) return@run
                 if (registry.has(player.uniqueId)) return@run
                 if (player.openInventory.topInventory.type != InventoryType.CRAFTING) return@run

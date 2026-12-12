@@ -8,8 +8,8 @@ description: Zero-database, dupe-proof portable shulker boxes for Paper and Foli
 
 commands:
   yuishulker:
-    description: YuiShulker admin command
-    usage: /yuishulker <status|reload|version|clean>
+    description: YuiShulker preferences and admin command
+    usage: /yuishulker <return|status|reload|version|clean>
     aliases: [yshulker, ys]
 
 permissions:

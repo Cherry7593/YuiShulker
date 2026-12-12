@@ -55,12 +55,13 @@ Main command `/yuishulker`, aliases `/yshulker` and `/ys`.
 
 | Command | Description | Sender |
 | --- | --- | --- |
+| `/yuishulker return [workstation\|container\|enderchest\|all] [on\|off\|default]` | View or customize personal auto-return preferences (zero-database, stored on player PDC; requires `yuishulker.use`) | Player |
 | `/yuishulker status` | Toggles, language, active sessions, total opens and blocked attempts | Player / console |
 | `/yuishulker reload` | Reload config and language files; disabling the plugin safely saves every open box first | Player / console |
 | `/yuishulker version` | Plugin version and runtime summary | Player / console |
 | `/yuishulker clean` | Remove stale session markers and legacy tags from the shulker box in your main hand | Player |
 
-All commands require `yuishulker.admin`.
+`/yuishulker return` requires `yuishulker.use` (granted to everyone by default); all other admin subcommands require `yuishulker.admin`.
 
 ## Permissions
 

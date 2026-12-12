@@ -14,6 +14,7 @@ import org.tsl.yuishulker.listener.OpenListener
 import org.tsl.yuishulker.listener.ProtectionListener
 import org.tsl.yuishulker.listener.QuickShulkerProtocol
 import org.tsl.yuishulker.listener.SessionGuardListener
+import org.tsl.yuishulker.session.PlayerPreferences
 import org.tsl.yuishulker.session.ShulkerItems
 import org.tsl.yuishulker.session.ShulkerService
 import java.io.File
@@ -31,6 +32,9 @@ class YuiShulkerPlugin : JavaPlugin() {
     var messages: Messages = Messages(PluginSettings.DEFAULT_LANGUAGE, LangBundle(emptyMap()))
         private set
 
+    lateinit var preferences: PlayerPreferences
+        private set
+
     lateinit var service: ShulkerService
         private set
 
@@ -45,6 +49,7 @@ class YuiShulkerPlugin : JavaPlugin() {
             runCatching { messages = Messages.load(this, settings.language) }
                 .onFailure { logger.severe("语言文件加载失败: ${it.message}") }
         }
+        preferences = PlayerPreferences(this)
         service = ShulkerService(this, ShulkerItems(NamespacedKey(this, "active_session")))
 
         server.pluginManager.registerEvents(OpenListener(this), this)

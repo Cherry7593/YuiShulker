@@ -139,4 +139,47 @@ class ReturnTargetTest {
         assertTrue(ReturnRules.canReturn(CloseIntent.PLAYER, assertNotNull(outcome)))
         assertNull(writes.complete({ WritebackOutcome.WRITTEN }, { error("duplicate release") }))
     }
+
+    @Test
+    fun `player override takes precedence over server default while respecting master switches`() {
+        val allOff = PluginSettings(
+            opening = PluginSettings.Opening(
+                fromEnderChest = true,
+                returnToEnderChest = false,
+                returnToWorkstation = false,
+                returnToContainer = false,
+            ),
+        )
+        val allOn = PluginSettings(
+            opening = PluginSettings.Opening(
+                fromEnderChest = true,
+                returnToEnderChest = true,
+                returnToWorkstation = true,
+                returnToContainer = true,
+            ),
+        )
+        for (target in listOf(ReturnTarget.EnderChest, workstation, container)) {
+            assertTrue(ReturnRules.globallyAllowed(allOff, target))
+            assertFalse(ReturnRules.enabled(allOff, target, override = null))
+            assertTrue(ReturnRules.enabled(allOff, target, override = true))
+            assertFalse(ReturnRules.enabled(allOn, target, override = false))
+            assertTrue(ReturnRules.enabled(allOn, target, override = null))
+            assertFalse(ReturnRules.enabled(allOn.copy(enabled = false), target, override = true))
+        }
+        val noEnder = allOn.copy(opening = allOn.opening.copy(fromEnderChest = false))
+        assertFalse(ReturnRules.globallyAllowed(noEnder, ReturnTarget.EnderChest))
+        assertFalse(ReturnRules.enabled(noEnder, ReturnTarget.EnderChest, override = true))
+    }
+
+    @Test
+    fun `return scope maps every target and parses case-insensitively`() {
+        assertEquals(ReturnScope.WORKSTATION, ReturnScope.of(workstation))
+        assertEquals(ReturnScope.CONTAINER, ReturnScope.of(container))
+        assertEquals(ReturnScope.ENDERCHEST, ReturnScope.of(ReturnTarget.EnderChest))
+        assertEquals(ReturnScope.WORKSTATION, ReturnScope.parse("Workstation"))
+        assertEquals(ReturnScope.CONTAINER, ReturnScope.parse("CONTAINER"))
+        assertEquals(ReturnScope.ENDERCHEST, ReturnScope.parse("enderchest"))
+        assertNull(ReturnScope.parse("all"))
+        assertNull(ReturnScope.parse("unknown"))
+    }
 }
