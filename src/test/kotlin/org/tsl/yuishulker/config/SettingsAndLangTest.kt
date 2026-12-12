@@ -163,6 +163,10 @@ class SettingsAndLangTest {
             "player.cant-run-commands", "player.moving-disabled", "player.placing-disabled", "player.slot-locked",
             "player.session-invalidated", "player.container-in-use", "player.container-locked",
             "player.too-far-from-container",
+            "player.return-usage", "player.return-header", "player.return-line", "player.return-hint",
+            "player.return-updated", "player.return-reset", "player.return-all-updated", "player.return-all-reset",
+            "player.return-scope-workstation", "player.return-scope-container", "player.return-scope-enderchest",
+            "player.return-source-custom", "player.return-source-default",
             "admin.player-only", "admin.reloaded", "admin.reload-failed", "admin.no-shulker-in-hand", "admin.cleaned",
             "admin.already-clean", "admin.usage", "admin.version", "admin.status-header", "admin.status-line-state",
             "admin.status-line-sessions", "admin.status-line-openers", "admin.state-enabled", "admin.state-disabled",
@@ -187,7 +191,7 @@ class SettingsAndLangTest {
         )
         assertEquals("• 状态：已开启 · 语言：zh_CN · 版本：0.1.0", state)
 
-        assertEquals("用法：/yuishulker <status|reload|version|clean>", plain(zh.render("admin.usage")))
+        assertEquals("用法：/yuishulker <return|status|reload|version|clean>", plain(zh.render("admin.usage")))
         assertEquals("missing.key", plain(zh.render("missing.key")))
     }
 

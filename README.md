@@ -55,12 +55,13 @@
 
 | 命令 | 说明 | 执行者 |
 | --- | --- | --- |
+| `/yuishulker return [workstation\|container\|enderchest\|all] [on\|off\|default]` | 查看或单独切换自己的关盒自动返回偏好（零数据库，存于玩家原版数据；权限 `yuishulker.use`） | 玩家 |
 | `/yuishulker status` | 查看开关、语言、当前打开数、累计打开与拦截次数 | 玩家 / 控制台 |
 | `/yuishulker reload` | 热重载配置与语言文件；关闭总开关时会先安全保存所有打开的潜影盒 | 玩家 / 控制台 |
 | `/yuishulker version` | 查看插件版本与运行环境 | 玩家 / 控制台 |
 | `/yuishulker clean` | 清理主手潜影盒上的残留会话标记与旧插件标签 | 玩家 |
 
-以上命令都需要 `yuishulker.admin`。
+除 `/yuishulker return` 仅需 `yuishulker.use`（默认全员拥有）外，其余管理命令需要 `yuishulker.admin`。
 
 ## 权限
 
