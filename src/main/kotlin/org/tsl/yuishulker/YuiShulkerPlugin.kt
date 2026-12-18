@@ -1,5 +1,6 @@
 package org.tsl.yuishulker
 
+import org.bstats.bukkit.Metrics
 import org.bukkit.NamespacedKey
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.event.HandlerList
@@ -38,6 +39,7 @@ class YuiShulkerPlugin : JavaPlugin() {
     lateinit var service: ShulkerService
         private set
 
+    private var metrics: Metrics? = null
     private val moveListener by lazy { MoveListener(this) }
     private val moveListenerRegistered = AtomicBoolean(false)
     private val quickShulkerProtocol by lazy { QuickShulkerProtocol(this) }
@@ -64,10 +66,13 @@ class YuiShulkerPlugin : JavaPlugin() {
             command.setExecutor(executor)
             command.tabCompleter = executor
         }
+        metrics = Metrics(this, 36132)
         logger.info("${pluginMeta.name} v${pluginMeta.version} 已启用 · 语言 ${messages.language} · bootId ${service.bootId}")
     }
 
     override fun onDisable() {
+        metrics?.shutdown()
+        metrics = null
         quickShulkerProtocol.unregister()
         if (::service.isInitialized) {
             service.closeAllNow()
