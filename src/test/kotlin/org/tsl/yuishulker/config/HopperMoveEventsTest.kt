@@ -60,16 +60,29 @@ class HopperMoveEventsTest {
     private var config: () -> YamlConfiguration = { paper(setting(false), "world" to noOverride, "farm" to setting(true)) }
     private val warnings = mutableListOf<String>()
     private val monitor = HopperEventMonitor({ config() }, warnings::add)
+    private val instances = HashMap<UUID, Any>()
+
+    private fun loaded(id: UUID, name: String) =
+        HopperEventMonitor.LoadedWorld(id, name, instances.getOrPut(id) { Any() })
+
+    private fun refreshAll(worlds: Map<UUID, String>, notify: Boolean) =
+        monitor.refreshAll(notify) { worlds.map { (id, name) -> loaded(id, name) } }
+
+    /** 真正重新加载：同 UUID 换成新的世界对象。 */
+    private fun load(id: UUID, name: String) {
+        instances[id] = Any()
+        monitor.worldLoaded(loaded(id, name), notify = true)
+    }
 
     @Test
     fun `only disabled worlds are downgraded and warned once with name and fix`() {
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         assertFalse(monitor.isReadOnly(overworld))
         assertTrue(monitor.isReadOnly(farm))
         val warning = warnings.single()
         assertTrue("farm" in warning && "hopper.disable-move-event" in warning && "false" in warning)
 
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         assertEquals(1, warnings.size)
     }
 
@@ -77,35 +90,66 @@ class HopperMoveEventsTest {
 
     @Test
     fun `editing the file without a restart keeps the downgrade until the world is loaded again`() {
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         warnings.clear()
         config = fixed
-        repeat(2) { monitor.refreshAll(both, notify = true) }
+        repeat(2) { refreshAll(both, notify = true) }
         assertTrue(monitor.isReadOnly(farm))
         assertTrue("farm" in warnings.single() && "重启" in warnings.single())
-        monitor.worldLoaded(overworld, "world", notify = true) // 其他世界加载不解除锁存
+        load(overworld, "world") // 其他世界加载不解除锁存
         assertTrue(monitor.isReadOnly(farm))
 
-        monitor.worldLoaded(farm, "farm", notify = true)
+        load(farm, "farm")
         assertFalse(monitor.isReadOnly(farm))
         assertEquals(1, warnings.size)
     }
 
     @Test
-    fun `downgrade survives a failed read followed by a fixed file`() {
-        monitor.refreshAll(both, notify = true)
-        config = { error("boom") }
-        monitor.refreshAll(both, notify = true)
+    fun `repeated load event for the same world object never lifts the downgrade`() {
+        refreshAll(both, notify = true)
+        monitor.worldLoaded(loaded(farm, "farm"), notify = true)
+        assertEquals(1, warnings.size)
         config = fixed
-        monitor.refreshAll(both, notify = true)
+        monitor.worldLoaded(loaded(farm, "farm"), notify = true)
+        assertTrue(monitor.isReadOnly(farm))
+    }
+
+    @Test
+    fun `full refresh notices a world object replaced without a load event`() {
+        refreshAll(both, notify = true)
+        config = fixed
+        instances[farm] = Any()
+        refreshAll(both, notify = true)
+        assertFalse(monitor.isReadOnly(farm))
+    }
+
+    @Test
+    fun `world list is collected under the lock and unchecked worlds are read only`() {
+        var locked = false
+        monitor.refreshAll(notify = true) {
+            locked = Thread.holdsLock(monitor)
+            listOf(loaded(overworld, "world"))
+        }
+        assertTrue(locked)
+        assertFalse(monitor.isReadOnly(overworld))
+        assertTrue(monitor.isReadOnly(farm))
+    }
+
+    @Test
+    fun `downgrade survives a failed read followed by a fixed file`() {
+        refreshAll(both, notify = true)
+        config = { error("boom") }
+        refreshAll(both, notify = true)
+        config = fixed
+        refreshAll(both, notify = true)
         assertTrue(monitor.isReadOnly(farm))
         assertFalse(monitor.isReadOnly(overworld))
     }
 
     @Test
     fun `loading a world that is still disabled downgrades and warns again`() {
-        monitor.refreshAll(both, notify = true)
-        monitor.worldLoaded(farm, "farm", notify = true)
+        refreshAll(both, notify = true)
+        load(farm, "farm")
         assertTrue(monitor.isReadOnly(farm))
         assertEquals(2, warnings.size)
     }
@@ -113,35 +157,34 @@ class HopperMoveEventsTest {
     @Test
     fun `first read failure is read only and recovers once the file is readable`() {
         config = { error("boom") }
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         assertTrue(monitor.isReadOnly(overworld) && monitor.isReadOnly(farm))
         assertTrue(warnings.size == 2 && warnings.all { "保持只读" in it })
         config = fixed
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         assertFalse(monitor.isReadOnly(overworld) || monitor.isReadOnly(farm))
 
         config = { error("boom") }
-        monitor.worldLoaded(farm, "farm", notify = true) // 重新加载后旧结论作废，读不到即只读
+        load(farm, "farm") // 重新加载后旧结论作废，读不到即只读
         assertTrue(monitor.isReadOnly(farm))
     }
 
     @Test
     fun `world load only touches that world and full refresh drops unloaded ones`() {
-        monitor.refreshAll(mapOf(overworld to "world"), notify = true)
-        assertFalse(monitor.isReadOnly(farm))
-        monitor.worldLoaded(farm, "farm", notify = true)
+        refreshAll(mapOf(overworld to "world"), notify = true)
+        load(farm, "farm")
         assertTrue(monitor.isReadOnly(farm))
         assertEquals(listOf("farm", "world"), monitor.snapshot().map { it.name })
-        monitor.refreshAll(mapOf(overworld to "world"), notify = true)
+        refreshAll(mapOf(overworld to "world"), notify = true)
         assertEquals(listOf("world"), monitor.snapshot().map { it.name })
     }
 
     @Test
     fun `later read failure warns explicitly and keeps the last known result`() {
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         warnings.clear()
         config = { throw UnsupportedOperationException("Not supported yet.") }
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         assertEquals(2, warnings.size)
         assertTrue(warnings.all { "无法读取" in it && "Not supported yet." in it })
         assertFalse(monitor.isReadOnly(overworld))
@@ -151,10 +194,10 @@ class HopperMoveEventsTest {
 
     @Test
     fun `editing switched off stays silent but enabling it later still warns`() {
-        monitor.refreshAll(both, notify = false)
+        refreshAll(both, notify = false)
         assertTrue(warnings.isEmpty())
         assertTrue(monitor.isReadOnly(farm))
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         assertEquals(1, warnings.size)
     }
 
@@ -170,7 +213,7 @@ class HopperMoveEventsTest {
 
     @Test
     fun `status lists downgraded worlds`() {
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         assertEquals(
             listOf("• 箱内编辑：已开启", "⚠ 漏斗搬运事件被禁用或未能确认，以下世界的箱内编辑已降级为只读：farm"),
             status(editing = true),
@@ -181,7 +224,7 @@ class HopperMoveEventsTest {
     @Test
     fun `status reports unreadable worlds and stays short when healthy or switched off`() {
         config = { error("boom") }
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         assertEquals(
             listOf(
                 "• 箱内编辑：已开启",
@@ -193,7 +236,7 @@ class HopperMoveEventsTest {
         assertEquals(listOf("• 箱内编辑：已关闭"), status(editing = false))
 
         config = fixed
-        monitor.refreshAll(both, notify = true)
+        refreshAll(both, notify = true)
         assertEquals(listOf("• 箱内编辑：已开启"), status(editing = true))
     }
 }

@@ -1,6 +1,7 @@
 package org.tsl.yuishulker.config
 
 import org.bukkit.configuration.ConfigurationSection
+import java.lang.ref.WeakReference
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -46,35 +47,47 @@ class HopperEventMonitor(
 ) {
     data class WorldStatus(val name: String, val state: HopperMoveEvents, val readOnly: Boolean)
 
+    /** [instance] 是世界对象本身：同 UUID 换了对象才算重新加载，同一对象的重复通知不算。 */
+    class LoadedWorld(val id: UUID, val name: String, val instance: Any)
+
     private val worlds = ConcurrentHashMap<UUID, WorldStatus>()
-    // 以下两项仅在 synchronized 内访问
+    // 以下三项仅在 synchronized 内访问
     private val warned = HashMap<UUID, HopperMoveEvents>()
     private val confirmedDisabled = HashSet<UUID>()
+    private val instances = HashMap<UUID, WeakReference<Any>>() // 弱引用，不阻碍已卸载世界回收
 
-    fun isReadOnly(worldId: UUID): Boolean = worlds[worldId]?.readOnly == true
+    /** 尚未检查过的世界按只读处理。 */
+    fun isReadOnly(worldId: UUID): Boolean = worlds[worldId]?.readOnly ?: true
 
     fun snapshot(): List<WorldStatus> = worlds.values.sortedBy { it.name }
 
-    /** 启用或重载：重查全部世界，并移除已卸载的世界。[notify] 为 false（箱内编辑已关闭）时不告警。 */
+    /**
+     * 启用或重载：重查全部世界，并移除已卸载的世界。[notify] 为 false（箱内编辑已关闭）时不告警。
+     * [loadedWorlds] 在锁内调用，避免用过期列表删掉其间刚加载的世界。
+     */
     @Synchronized
-    fun refreshAll(targets: Map<UUID, String>, notify: Boolean) {
-        worlds.keys.retainAll(targets.keys)
-        warned.keys.retainAll(targets.keys)
-        confirmedDisabled.retainAll(targets.keys)
-        update(targets, notify, reloaded = false)
+    fun refreshAll(notify: Boolean, loadedWorlds: () -> List<LoadedWorld>) {
+        val targets = loadedWorlds()
+        val ids = targets.mapTo(HashSet()) { it.id }
+        listOf(worlds.keys, warned.keys, confirmedDisabled, instances.keys).forEach { it.retainAll(ids) }
+        update(targets, notify)
     }
 
-    /** 世界刚加载：Paper 已重新读取其配置，旧结论作废；其余世界保持不变。 */
+    /** 收到世界加载通知：只检查该世界，其余保持不变。 */
     @Synchronized
-    fun worldLoaded(id: UUID, name: String, notify: Boolean) {
-        warned.remove(id)
-        confirmedDisabled.remove(id)
-        update(mapOf(id to name), notify, reloaded = true)
-    }
+    fun worldLoaded(world: LoadedWorld, notify: Boolean) = update(listOf(world), notify)
 
-    private fun update(targets: Map<UUID, String>, notify: Boolean, reloaded: Boolean) {
+    private fun update(targets: List<LoadedWorld>, notify: Boolean) {
         val config = runCatching(loadPaperConfig)
-        targets.forEach { (id, name) ->
+        targets.forEach { world ->
+            val id = world.id
+            val name = world.name
+            val reloaded = instances[id]?.get() !== world.instance
+            if (reloaded) { // Paper 创建世界时会重新读取配置，旧结论作废
+                instances[id] = WeakReference(world.instance)
+                warned.remove(id)
+                confirmedDisabled.remove(id)
+            }
             val read = config.mapCatching { HopperMoveEvents.read(it, name) }
             val state = read.getOrDefault(HopperMoveEvents.UNKNOWN)
             if (state == HopperMoveEvents.DISABLED) confirmedDisabled += id
@@ -93,7 +106,7 @@ class HopperEventMonitor(
                 "修复方法：把该世界的 paper-world.yml 或 config/paper-world-defaults.yml 中的 " +
                 "hopper.disable-move-event 设为 false，重启服务器"
         HopperMoveEvents.ENABLED ->
-            "世界 $name 的 hopper.disable-move-event 已改为 false，但尚未在运行中生效，箱内编辑继续保持只读；" +
+            "世界 $name 的 hopper.disable-move-event 在文件中已是 false，但无法确认运行中已生效，箱内编辑继续保持只读；" +
                 "重启服务器或重新加载该世界后自动恢复"
         HopperMoveEvents.UNKNOWN -> {
             val reason = error?.let { "：${it.message ?: it.javaClass.simpleName}" }.orEmpty()

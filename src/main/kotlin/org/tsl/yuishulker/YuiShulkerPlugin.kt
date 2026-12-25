@@ -125,13 +125,14 @@ class YuiShulkerPlugin : JavaPlugin() {
 
     /** 世界加载时单独检查，此时 Paper 已创建并保存该世界的配置文件。 */
     fun checkHopperEvents(world: World) {
-        hopperEvents.worldLoaded(world.uid, world.name, settings.enabled && settings.opening.editInContainers)
+        hopperEvents.worldLoaded(loadedWorld(world), settings.enabled && settings.opening.editInContainers)
         service.closeReadOnlyWorldEdits()
     }
 
-    private fun refreshHopperEvents(settings: PluginSettings) = hopperEvents.refreshAll(
-        server.worlds.associate { it.uid to it.name }, settings.enabled && settings.opening.editInContainers,
-    )
+    private fun refreshHopperEvents(settings: PluginSettings) =
+        hopperEvents.refreshAll(settings.enabled && settings.opening.editInContainers) { server.worlds.map(::loadedWorld) }
+
+    private fun loadedWorld(world: World) = HopperEventMonitor.LoadedWorld(world.uid, world.name, world)
 
     /** Paper 没有提供运行值的公开接口；此处每次读取磁盘文件，可能与未重启生效的运行值不同。 */
     @Suppress("DEPRECATION", "removal")
