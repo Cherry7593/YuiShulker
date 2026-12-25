@@ -16,6 +16,7 @@ import org.tsl.yuishulker.YuiShulkerPlugin
 import org.tsl.yuishulker.config.PluginSettings
 import org.tsl.yuishulker.core.Anchor
 import org.tsl.yuishulker.core.AnchorType
+import org.tsl.yuishulker.core.BlockPos
 import org.tsl.yuishulker.core.ChunkPos
 import org.tsl.yuishulker.core.ClickGuard
 import org.tsl.yuishulker.core.CloseIntent
@@ -553,6 +554,8 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
     }
 
     fun closeContainersInChunk(chunk: ChunkPos) = containerEdits.closeInChunk(chunk)
+
+    fun closeContainersAtBlock(pos: BlockPos) = containerEdits.closeAtBlock(pos)
 
     /** 重载关闭开关时，在各玩家线程保存并关闭对应的会话。 */
     fun closeAllAsync(containersOnly: Boolean = false) {

@@ -146,6 +146,12 @@ class ContainerLockRegistry {
 
     internal fun sessionIdsInChunk(chunk: ChunkPos): Set<UUID> = chunkSessions[chunk]?.sessions?.keys.orEmpty()
 
+    /** 正在编辑 [pos] 所属容器（含双箱另一半）的会话。 */
+    internal fun sessionIdsAtBlock(pos: BlockPos): Set<UUID> {
+        if (!isBlockLocked(pos)) return emptySet()
+        return sessionIdsInChunk(pos.chunk).filterTo(HashSet()) { leases[it]?.blocks?.contains(pos) == true }
+    }
+
     /**
      * 新放置的容器 [placedPos] 是否会与相邻已锁定的单箱并成大箱子。
      * 仅检查同世界水平四邻；邻居必须是已锁定单箱且 [sameMaterial] 判定材质相同。

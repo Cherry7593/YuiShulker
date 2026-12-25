@@ -24,6 +24,8 @@ import org.tsl.yuishulker.core.WritebackOutcome
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import org.tsl.yuishulker.core.ContainerWriteback
+import org.tsl.yuishulker.core.BlockPos
+import org.tsl.yuishulker.core.writeNowOrSchedule
 import org.bukkit.inventory.InventoryView
 import net.kyori.adventure.text.Component
 import org.tsl.yuishulker.core.ItemFacts
@@ -192,12 +194,20 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
         if (edit.session.isClosed || edit.writes.isInvalid) return
         edit.writes.publish(snapshot(holder))
         val world = Bukkit.getWorld(edit.target.worldId) ?: return invalidate(player, holder, edit)
-        plugin.server.regionScheduler.run(plugin, edit.target.anchor.primary.location(world)) { _ ->
-            if (edit.session.isClosed || edit.writes.isInvalid) return@run
-            // 即使多个区域任务延迟到同一 tick，也只会写当前最新快照。
-            val contents = edit.writes.forUpdate() ?: return@run
-            if (!runCatching { persist(edit, contents, false) }.getOrDefault(false)) invalidate(player, holder, edit)
-        }
+        writeNowOrSchedule(
+            chunks = edit.target.requiredChunks,
+            owned = { Bukkit.isOwnedByCurrentRegion(world, it.chunkX, it.chunkZ) },
+            schedule = { write ->
+                plugin.server.regionScheduler.run(plugin, edit.target.anchor.primary.location(world)) { _ -> write() }
+            },
+        ) { storeLatest(player, holder, edit) }
+    }
+
+    /** 仅在拥有方块的线程调用。即使多个区域任务延迟到同一 tick，也只会写当前最新快照。 */
+    private fun storeLatest(player: Player, holder: ShulkerInventoryHolder, edit: Edit) {
+        if (edit.session.isClosed || edit.writes.isInvalid) return
+        val contents = edit.writes.forUpdate() ?: return
+        if (!runCatching { persist(edit, contents, false) }.getOrDefault(false)) invalidate(player, holder, edit)
     }
 
     private fun invalidate(player: Player, holder: ShulkerInventoryHolder, edit: Edit) {
@@ -301,9 +311,15 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
         player.scheduler.run(plugin, { _ -> plugin.messages.chat(player, "player.session-invalidated") }, null)
     }
 
-    fun closeInChunk(chunk: ChunkPos) {
-        // 区块票据通常使此路径只发生在强制卸载。包括还未开窗或已关窗、等待写回的会话。
-        for (sessionId in locks.sessionIdsInChunk(chunk)) {
+    /** 区块票据通常使此路径只发生在强制卸载。 */
+    fun closeInChunk(chunk: ChunkPos) = closeNow(locks.sessionIdsInChunk(chunk))
+
+    /** 方块即将被服务端拆除：先把最新内容写回并剥离令牌，随后的掉落物才不会是旧副本。 */
+    fun closeAtBlock(pos: BlockPos) = closeNow(locks.sessionIdsAtBlock(pos))
+
+    /** 须在方块所属线程调用。包括还未开窗或已关窗、等待写回的会话。 */
+    private fun closeNow(sessionIds: Set<UUID>) {
+        for (sessionId in sessionIds) {
             val edit = edits[sessionId] ?: continue
             val id = edit.session.playerId
             val holder = service.registry.get(id)?.takeIf { it.session === edit.session }
@@ -313,8 +329,10 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
                 continue
             }
             val player = Bukkit.getPlayer(id)
-            if (player == null) retire(holder)
-            else if (Bukkit.isOwnedByCurrentRegion(player)) {
+            if (player == null) {
+                retire(holder)
+                complete(edit) // 已在方块线程，不等排队的任务，否则掉落或卸载会先发生
+            } else if (Bukkit.isOwnedByCurrentRegion(player)) {
                 service.closeSession(player)
                 complete(edit)
             } else player.scheduler.run(plugin, { _ ->

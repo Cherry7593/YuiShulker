@@ -33,6 +33,26 @@ class ContainerWritebackTest {
     }
 
     @Test
+    fun `owned chunks write immediately and foreign chunks go through the region task`() {
+        val world = UUID.randomUUID()
+        val near = ChunkPos(world, 0, 0)
+        val far = ChunkPos(world, 1, 0)
+        var writes = 0
+        val queued = mutableListOf<() -> Unit>()
+        fun submit(owned: Set<ChunkPos>) =
+            writeNowOrSchedule(setOf(near, far), owned::contains, { queued += it }) { writes++ }
+
+        submit(setOf(near, far))
+        assertEquals(1, writes)
+        assertTrue(queued.isEmpty())
+
+        submit(setOf(near)) // 双箱跨区块时，只拥有一半也不能直接写
+        assertEquals(1, writes)
+        queued.single()()
+        assertEquals(2, writes)
+    }
+
+    @Test
     fun `cancelled open only strips its token`() {
         val writes = ContainerWriteback<Int>()
         writes.seal()

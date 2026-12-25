@@ -130,6 +130,19 @@ class ContainerLockRegistryTest {
     }
 
     @Test
+    fun `block query finds every session of that container from either half only`() {
+        val r = ContainerLockRegistry()
+        assertTrue(r.tryAcquire(ContainerAnchor.double(left, right, 0), s1, p1, "t1"))
+        assertTrue(r.tryAcquire(ContainerAnchor.double(left, right, 53), s2, p2, "t2"))
+        assertTrue(r.tryAcquire(ContainerAnchor.single(left.offset(0, 1), 0), s3, p1, "t3"))
+        assertEquals(setOf(s1, s2), r.sessionIdsAtBlock(left))
+        assertEquals(setOf(s1, s2), r.sessionIdsAtBlock(right))
+        r.release(s1)
+        assertEquals(setOf(s2), r.sessionIdsAtBlock(right))
+        assertEquals(emptySet(), r.sessionIdsAtBlock(left.offset(0, 0, 1)))
+    }
+
+    @Test
     fun `adjacent locked single respects direction material and topology`() {
         val r = ContainerLockRegistry()
         r.tryAcquire(ContainerAnchor.single(left, 0), s1, p1, "t1")

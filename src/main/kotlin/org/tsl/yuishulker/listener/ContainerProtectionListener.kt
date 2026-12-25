@@ -1,5 +1,6 @@
 package org.tsl.yuishulker.listener
 
+import com.destroystokyo.paper.event.block.BlockDestroyEvent
 import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -16,9 +17,20 @@ import org.bukkit.event.entity.EntityChangeBlockEvent
 import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.bukkit.event.world.ChunkUnloadEvent
+import org.bukkit.event.world.PortalCreateEvent
 import org.tsl.yuishulker.YuiShulkerPlugin
 import org.tsl.yuishulker.core.BlockPos
 import org.tsl.yuishulker.core.ChunkPos
+import org.tsl.yuishulker.core.ContainerLockRegistry
+
+/**
+ * 从传送门/末地平台的放置列表里剔除被锁定的容器方块。Paper 的拆除、掉落与放置都遍历这同一个列表，
+ * 剔除后该方块原样保留，其余方块照常重建。只读坐标，不访问方块。
+ */
+internal fun keepLockedBlocks(event: PortalCreateEvent, locks: ContainerLockRegistry) {
+    if (!locks.hasActiveLocks()) return
+    event.blocks.removeIf { locks.isBlockLocked(BlockPos(it.world.uid, it.x, it.y, it.z)) }
+}
 
 /** 容器内编辑会话期间的方块保护：被锁定的容器不可破坏/移动，区块卸载时安全关会话。 */
 class ContainerProtectionListener(private val plugin: YuiShulkerPlugin) : Listener {
@@ -97,6 +109,20 @@ class ContainerProtectionListener(private val plugin: YuiShulkerPlugin) : Listen
             event.isCancelled = true
             plugin.messages.actionBar(event.player, "player.container-locked")
         }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    fun onPortalCreate(event: PortalCreateEvent) = keepLockedBlocks(event, locks)
+
+    /**
+     * Folia 重建末地平台时不派发 [PortalCreateEvent]，取消本事件也拦不住随后的覆盖放置。
+     * 因此在掉落之前同步保存并解锁，让掉落物就是最新内容。
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    fun onDestroy(event: BlockDestroyEvent) {
+        if (!locks.hasActiveLocks()) return
+        val pos = event.block.pos()
+        if (locks.isBlockLocked(pos)) service.closeContainersAtBlock(pos)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
