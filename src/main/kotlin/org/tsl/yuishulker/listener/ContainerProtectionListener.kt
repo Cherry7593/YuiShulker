@@ -33,6 +33,14 @@ internal fun keepLockedBlocks(event: PortalCreateEvent, locks: ContainerLockRegi
     event.blocks.removeIf { locks.isBlockLocked(BlockPos(it.world.uid, it.x, it.y, it.z)) }
 }
 
+/** 方块拆除前收尾其上的编辑会话。不看事件是否已取消：末地平台重建会忽略取消结果，照样覆盖方块。 */
+internal fun saveBeforeDestroy(event: BlockDestroyEvent, locks: ContainerLockRegistry, close: (BlockPos) -> Unit) {
+    if (!locks.hasActiveLocks()) return
+    val block = event.block
+    val pos = BlockPos(block.world.uid, block.x, block.y, block.z)
+    if (locks.isBlockLocked(pos)) close(pos)
+}
+
 /** 容器内编辑会话期间的方块保护：被锁定的容器不可破坏/移动，区块卸载时安全关会话。 */
 class ContainerProtectionListener(private val plugin: YuiShulkerPlugin) : Listener {
 
@@ -117,14 +125,10 @@ class ContainerProtectionListener(private val plugin: YuiShulkerPlugin) : Listen
 
     /**
      * Folia 重建末地平台时不派发 [PortalCreateEvent]，取消本事件也拦不住随后的覆盖放置。
-     * 因此在掉落之前同步保存并解锁，让掉落物就是最新内容。
+     * 因此在掉落之前同步保存并解锁，让掉落物就是最新内容。已被其他插件取消的事件同样要处理。
      */
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    fun onDestroy(event: BlockDestroyEvent) {
-        if (!locks.hasActiveLocks()) return
-        val pos = event.block.pos()
-        if (locks.isBlockLocked(pos)) service.closeContainersAtBlock(pos)
-    }
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onDestroy(event: BlockDestroyEvent) = saveBeforeDestroy(event, locks, service::closeContainersAtBlock)
 
     @EventHandler(priority = EventPriority.LOWEST)
     fun onWorldLoad(event: WorldLoadEvent) = plugin.checkHopperEvents(event.world)
