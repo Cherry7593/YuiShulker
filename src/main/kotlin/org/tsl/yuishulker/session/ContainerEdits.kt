@@ -23,6 +23,7 @@ import org.tsl.yuishulker.core.ShulkerSession
 import org.tsl.yuishulker.core.WritebackOutcome
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import org.tsl.yuishulker.core.ContainerEditCheck
 import org.tsl.yuishulker.core.ContainerWriteback
 import org.tsl.yuishulker.core.BlockPos
 import org.tsl.yuishulker.core.writeNowOrSchedule
@@ -49,11 +50,13 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
 
     private fun near(player: Player, target: ContainerTarget) = ParentViews.near(player, target.anchor.blocks)
 
+    private fun editingAllowed(target: ContainerTarget) =
+        ContainerEditCheck.editingAllowed(plugin.settings, plugin.hopperEvents.isReadOnly(target.worldId))
+
     // 事件、玩家任务，或已确认为实体 owner 的区域线程才可读取可变玩家状态。
     private fun eligible(player: Player, target: ContainerTarget): Boolean {
         val s = plugin.settings
-        return s.enabled && s.opening.editInContainers && target.editable &&
-            !plugin.hopperEvents.isReadOnly(target.worldId) && player.isOnline && !player.isDead &&
+        return editingAllowed(target) && target.editable && player.isOnline && !player.isDead &&
             player.hasPermission(Permissions.USE) && player.hasPermission(Permissions.MODIFY) &&
             (s.opening.allowInCreative || player.gameMode != GameMode.CREATIVE) && near(player, target)
     }
@@ -183,12 +186,17 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
     fun validate(player: Player, holder: ShulkerInventoryHolder): Boolean {
         val edit = edits[holder.sessionId] ?: return false
         if (edit.session.isClosed || edit.writes.isInvalid) return false
-        // 距离监视器执行前也不能再做跨区域交易。仅在当前线程拥有方块时核验真实锚点。
-        if (!near(player, edit.target) || !Bukkit.isOwnedByCurrentRegion(edit.target.anchor.primary.location(player.world))) return false
-        val inv = edit.target.resolve()
-        if (inv != null && locate(edit, inv) != null) return true
-        invalidate(player, holder, edit)
-        return false
+        val check = ContainerEditCheck.of(
+            // 降级或关闭开关后，异步关闭任务执行之前也不能再改动
+            editingAllowed = editingAllowed(edit.target),
+            // 距离监视器执行前也不能再做跨区域交易。仅在当前线程拥有方块时核验真实锚点。
+            reachable = {
+                near(player, edit.target) && Bukkit.isOwnedByCurrentRegion(edit.target.anchor.primary.location(player.world))
+            },
+            anchored = { edit.target.resolve()?.let { locate(edit, it) } != null },
+        )
+        if (check == ContainerEditCheck.INVALIDATE) invalidate(player, holder, edit)
+        return check == ContainerEditCheck.ALLOW
     }
 
     fun write(player: Player, holder: ShulkerInventoryHolder) {
