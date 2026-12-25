@@ -122,7 +122,8 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
             holder = ShulkerInventoryHolder(session, title)
             holder.inventory.contents = contents
             if (!service.registry.tryRegister(holder)) return
-            if (session.isClosed) return
+            // 登记后复查：降级或关闭开关可能恰好发生在上次检查与登记之间，那时的关闭扫描看不到本会话
+            if (session.isClosed || !eligible(player, edit.target)) return
             val view = player.openInventory(holder.inventory)
             if (view?.topInventory?.getHolder(false) !== holder || session.isClosed) return
             edit.timer = player.scheduler.runAtFixedRate(plugin, { task ->
