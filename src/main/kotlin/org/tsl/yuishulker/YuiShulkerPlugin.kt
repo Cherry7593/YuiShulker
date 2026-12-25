@@ -125,7 +125,7 @@ class YuiShulkerPlugin : JavaPlugin() {
 
     /** 世界加载时单独检查，此时 Paper 已创建并保存该世界的配置文件。 */
     fun checkHopperEvents(world: World) {
-        hopperEvents.refresh(mapOf(world.uid to world.name), settings.enabled && settings.opening.editInContainers)
+        hopperEvents.worldLoaded(world.uid, world.name, settings.enabled && settings.opening.editInContainers)
         service.closeReadOnlyWorldEdits()
     }
 

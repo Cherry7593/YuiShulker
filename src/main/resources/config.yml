@@ -27,7 +27,7 @@ opening:
   peek-in-containers: true
   # 仅单/双箱、陷阱箱、木桶内的潜影盒可直接编辑（需 yuishulker.modify），零数据库内存坐标锁；
   # 漏斗、发射器、投掷器、方块潜影盒继续只读；关闭此项则回退为 peek-in-containers 的只读查看
-  # 要求 Paper 世界设置 hopper.disable-move-event: false；为 true 的世界会自动降级为只读并在控制台告警
+  # 要求 Paper 世界设置 hopper.disable-move-event: false；为 true 或首次读取失败的世界会自动降级为只读并在控制台告警
   # 降级状态见 /yuishulker status；修改 Paper 设置后请重启服务器
   edit-in-containers: true
   # 在自己的末影箱界面里空手右键潜影盒打开，权限 yuishulker.open.enderchest

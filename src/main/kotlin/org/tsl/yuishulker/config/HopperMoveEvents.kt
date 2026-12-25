@@ -37,6 +37,7 @@ enum class HopperMoveEvents {
 
 /**
  * 各世界漏斗搬运事件状态。事件被禁用时无法阻止漏斗抽走编辑中的潜影盒，该世界的箱内编辑强制降级为只读。
+ * 读到的是磁盘文件而非运行值，因此一旦确认禁用就锁存到该世界重新加载（或重启）为止，仅改文件不会恢复编辑。
  * 刷新串行执行，查询可在任意线程进行。
  */
 class HopperEventMonitor(
@@ -46,7 +47,9 @@ class HopperEventMonitor(
     data class WorldStatus(val name: String, val state: HopperMoveEvents, val readOnly: Boolean)
 
     private val worlds = ConcurrentHashMap<UUID, WorldStatus>()
-    private val warned = HashMap<UUID, HopperMoveEvents>() // 仅在 synchronized 内访问
+    // 以下两项仅在 synchronized 内访问
+    private val warned = HashMap<UUID, HopperMoveEvents>()
+    private val confirmedDisabled = HashSet<UUID>()
 
     fun isReadOnly(worldId: UUID): Boolean = worlds[worldId]?.readOnly == true
 
@@ -57,33 +60,46 @@ class HopperEventMonitor(
     fun refreshAll(targets: Map<UUID, String>, notify: Boolean) {
         worlds.keys.retainAll(targets.keys)
         warned.keys.retainAll(targets.keys)
-        refresh(targets, notify)
+        confirmedDisabled.retainAll(targets.keys)
+        update(targets, notify, reloaded = false)
     }
 
-    /** 世界加载：只更新 [targets]，其余世界保持不变。 */
+    /** 世界刚加载：Paper 已重新读取其配置，旧结论作废；其余世界保持不变。 */
     @Synchronized
-    fun refresh(targets: Map<UUID, String>, notify: Boolean) {
+    fun worldLoaded(id: UUID, name: String, notify: Boolean) {
+        warned.remove(id)
+        confirmedDisabled.remove(id)
+        update(mapOf(id to name), notify, reloaded = true)
+    }
+
+    private fun update(targets: Map<UUID, String>, notify: Boolean, reloaded: Boolean) {
         val config = runCatching(loadPaperConfig)
         targets.forEach { (id, name) ->
             val read = config.mapCatching { HopperMoveEvents.read(it, name) }
             val state = read.getOrDefault(HopperMoveEvents.UNKNOWN)
-            // 已降级的世界一时读不到配置时保持降级，不能因读取失败重新放开编辑
-            val readOnly = state == HopperMoveEvents.DISABLED || (state == HopperMoveEvents.UNKNOWN && isReadOnly(id))
+            if (state == HopperMoveEvents.DISABLED) confirmedDisabled += id
+            val previous = if (reloaded) null else worlds[id]
+            // 首次就读不到时按只读处理；之后一时读不到则沿用上次结论
+            val readOnly = id in confirmedDisabled || (state == HopperMoveEvents.UNKNOWN && previous?.readOnly != false)
             worlds[id] = WorldStatus(name, state, readOnly)
-            if (state == HopperMoveEvents.ENABLED) warned.remove(id)
+            if (!readOnly && state == HopperMoveEvents.ENABLED) warned.remove(id)
             else if (notify && warned.put(id, state) != state) warn(warning(name, state, readOnly, read.exceptionOrNull()))
         }
     }
 
-    private fun warning(name: String, state: HopperMoveEvents, readOnly: Boolean, error: Throwable?): String =
-        if (state == HopperMoveEvents.DISABLED) {
+    private fun warning(name: String, state: HopperMoveEvents, readOnly: Boolean, error: Throwable?): String = when (state) {
+        HopperMoveEvents.DISABLED ->
             "世界 $name 已禁用漏斗搬运事件，箱内编辑已自动降级为只读；" +
                 "修复方法：把该世界的 paper-world.yml 或 config/paper-world-defaults.yml 中的 " +
                 "hopper.disable-move-event 设为 false，重启服务器"
-        } else {
+        HopperMoveEvents.ENABLED ->
+            "世界 $name 的 hopper.disable-move-event 已改为 false，但尚未在运行中生效，箱内编辑继续保持只读；" +
+                "重启服务器或重新加载该世界后自动恢复"
+        HopperMoveEvents.UNKNOWN -> {
             val reason = error?.let { "：${it.message ?: it.javaClass.simpleName}" }.orEmpty()
-            val effect = if (readOnly) "箱内编辑继续保持只读" else "箱内编辑未自动降级"
+            val effect = if (readOnly) "箱内编辑保持只读" else "箱内编辑沿用上次确认的可编辑状态"
             "无法读取世界 $name 的 hopper.disable-move-event$reason，$effect；" +
-                "请人工确认该项为 false；如为 true，请关闭 opening.edit-in-containers"
+                "请检查该世界的 paper-world.yml 与 config/paper-world-defaults.yml，确认该项为 false"
         }
+    }
 }

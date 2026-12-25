@@ -70,28 +70,66 @@ class HopperMoveEventsTest {
         assertTrue("farm" in warning && "hopper.disable-move-event" in warning && "false" in warning)
 
         monitor.refreshAll(both, notify = true)
-        monitor.refresh(mapOf(farm to "farm"), notify = true)
+        assertEquals(1, warnings.size)
+    }
+
+    private val fixed = { paper(setting(false), "world" to noOverride, "farm" to noOverride) }
+
+    @Test
+    fun `editing the file without a restart keeps the downgrade until the world is loaded again`() {
+        monitor.refreshAll(both, notify = true)
+        warnings.clear()
+        config = fixed
+        repeat(2) { monitor.refreshAll(both, notify = true) }
+        assertTrue(monitor.isReadOnly(farm))
+        assertTrue("farm" in warnings.single() && "重启" in warnings.single())
+        monitor.worldLoaded(overworld, "world", notify = true) // 其他世界加载不解除锁存
+        assertTrue(monitor.isReadOnly(farm))
+
+        monitor.worldLoaded(farm, "farm", notify = true)
+        assertFalse(monitor.isReadOnly(farm))
         assertEquals(1, warnings.size)
     }
 
     @Test
-    fun `fixing the setting restores editing and a relapse warns again`() {
-        val broken = config
+    fun `downgrade survives a failed read followed by a fixed file`() {
         monitor.refreshAll(both, notify = true)
-        config = { paper(setting(false), "world" to noOverride, "farm" to noOverride) }
+        config = { error("boom") }
         monitor.refreshAll(both, notify = true)
-        assertFalse(monitor.isReadOnly(farm))
-        config = broken
+        config = fixed
         monitor.refreshAll(both, notify = true)
         assertTrue(monitor.isReadOnly(farm))
+        assertFalse(monitor.isReadOnly(overworld))
+    }
+
+    @Test
+    fun `loading a world that is still disabled downgrades and warns again`() {
+        monitor.refreshAll(both, notify = true)
+        monitor.worldLoaded(farm, "farm", notify = true)
+        assertTrue(monitor.isReadOnly(farm))
         assertEquals(2, warnings.size)
+    }
+
+    @Test
+    fun `first read failure is read only and recovers once the file is readable`() {
+        config = { error("boom") }
+        monitor.refreshAll(both, notify = true)
+        assertTrue(monitor.isReadOnly(overworld) && monitor.isReadOnly(farm))
+        assertTrue(warnings.size == 2 && warnings.all { "保持只读" in it })
+        config = fixed
+        monitor.refreshAll(both, notify = true)
+        assertFalse(monitor.isReadOnly(overworld) || monitor.isReadOnly(farm))
+
+        config = { error("boom") }
+        monitor.worldLoaded(farm, "farm", notify = true) // 重新加载后旧结论作废，读不到即只读
+        assertTrue(monitor.isReadOnly(farm))
     }
 
     @Test
     fun `world load only touches that world and full refresh drops unloaded ones`() {
         monitor.refreshAll(mapOf(overworld to "world"), notify = true)
         assertFalse(monitor.isReadOnly(farm))
-        monitor.refresh(mapOf(farm to "farm"), notify = true)
+        monitor.worldLoaded(farm, "farm", notify = true)
         assertTrue(monitor.isReadOnly(farm))
         assertEquals(listOf("farm", "world"), monitor.snapshot().map { it.name })
         monitor.refreshAll(mapOf(overworld to "world"), notify = true)
@@ -99,7 +137,7 @@ class HopperMoveEventsTest {
     }
 
     @Test
-    fun `read failure warns explicitly and never lifts an existing downgrade`() {
+    fun `later read failure warns explicitly and keeps the last known result`() {
         monitor.refreshAll(both, notify = true)
         warnings.clear()
         config = { throw UnsupportedOperationException("Not supported yet.") }
@@ -134,7 +172,7 @@ class HopperMoveEventsTest {
     fun `status lists downgraded worlds`() {
         monitor.refreshAll(both, notify = true)
         assertEquals(
-            listOf("• 箱内编辑：已开启", "⚠ 以下世界禁用了漏斗搬运事件，箱内编辑已降级为只读：farm"),
+            listOf("• 箱内编辑：已开启", "⚠ 漏斗搬运事件被禁用或未能确认，以下世界的箱内编辑已降级为只读：farm"),
             status(editing = true),
         )
         assertTrue(status(editing = true, language = "en_US").last().endsWith("read-only in: farm"))
@@ -145,12 +183,16 @@ class HopperMoveEventsTest {
         config = { error("boom") }
         monitor.refreshAll(both, notify = true)
         assertEquals(
-            listOf("• 箱内编辑：已开启", "✖ 无法读取以下世界的漏斗搬运事件设置，请人工核对：farm, world"),
+            listOf(
+                "• 箱内编辑：已开启",
+                "⚠ 漏斗搬运事件被禁用或未能确认，以下世界的箱内编辑已降级为只读：farm, world",
+                "✖ 无法读取以下世界的漏斗搬运事件设置，请人工核对：farm, world",
+            ),
             status(editing = true),
         )
         assertEquals(listOf("• 箱内编辑：已关闭"), status(editing = false))
 
-        config = { paper(setting(false), "world" to noOverride, "farm" to noOverride) }
+        config = fixed
         monitor.refreshAll(both, notify = true)
         assertEquals(listOf("• 箱内编辑：已开启"), status(editing = true))
     }
