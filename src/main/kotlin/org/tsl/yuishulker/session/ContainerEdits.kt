@@ -52,7 +52,8 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
     // 事件、玩家任务，或已确认为实体 owner 的区域线程才可读取可变玩家状态。
     private fun eligible(player: Player, target: ContainerTarget): Boolean {
         val s = plugin.settings
-        return s.enabled && s.opening.editInContainers && target.editable && player.isOnline && !player.isDead &&
+        return s.enabled && s.opening.editInContainers && target.editable &&
+            !plugin.hopperEvents.isReadOnly(target.worldId) && player.isOnline && !player.isDead &&
             player.hasPermission(Permissions.USE) && player.hasPermission(Permissions.MODIFY) &&
             (s.opening.allowInCreative || player.gameMode != GameMode.CREATIVE) && near(player, target)
     }

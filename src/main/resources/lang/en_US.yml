@@ -45,5 +45,8 @@ admin:
   status-line-state: "<#9AA3A8>• State: {state} <#9AA3A8>· Language: <#E2E8F0>{language} <#9AA3A8>· Version: <#E2E8F0>{version}"
   status-line-sessions: "<#9AA3A8>• Active: <#FFBB55><bold>{active}</bold> <#9AA3A8>· Opens: <#E2E8F0>{opens} <#9AA3A8>· Blocked: <#E2E8F0>{blocked}"
   status-line-openers: "<#9AA3A8>• Openers: Hand {hand} <#9AA3A8>· Inventory {inventory} <#9AA3A8>· EnderChest {enderchest}"
+  status-line-container-edit: "<#9AA3A8>• Container editing: {state}"
+  status-line-container-read-only: "<#FFC53D>⚠ Hopper move events are disabled, container editing is read-only in: <#E2E8F0>{worlds}"
+  status-line-container-unknown: "<#FF6B6B>✖ Could not read the hopper move event setting, please check it manually for: <#E2E8F0>{worlds}"
   state-enabled: "<#6FDB8A>Enabled"
   state-disabled: "<#FF6B6B>Disabled"

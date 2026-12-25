@@ -140,8 +140,13 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
     /** 是否允许在真实世界原版共享容器内只读查看潜影盒。 */
     fun canPeekInContainers(player: Player, editable: Boolean = false): Boolean {
         val s = settings
-        val readOnlyAccess = editable && s.opening.editInContainers && !player.hasPermission(Permissions.MODIFY)
-        if (!s.enabled || (!s.opening.peekInContainers && !readOnlyAccess)) return false
+        val allowed = canPeek(
+            settings = s,
+            editable = editable,
+            hasModify = player.hasPermission(Permissions.MODIFY),
+            worldReadOnly = plugin.hopperEvents.isReadOnly(player.world.uid),
+        )
+        if (!allowed) return false
         if (!player.hasPermission(Permissions.USE)) return false
         if (!s.opening.allowInCreative && player.gameMode == GameMode.CREATIVE) return false
         return true
@@ -558,10 +563,18 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
     fun closeContainersAtBlock(pos: BlockPos) = containerEdits.closeAtBlock(pos)
 
     /** 重载关闭开关时，在各玩家线程保存并关闭对应的会话。 */
-    fun closeAllAsync(containersOnly: Boolean = false) {
+    fun closeAllAsync(containersOnly: Boolean = false) =
+        closeAsync { !containersOnly || it.anchor.type == AnchorType.CONTAINER }
+
+    /** 所在世界已降级为只读的箱内编辑：保存并关闭。 */
+    fun closeReadOnlyWorldEdits() = closeAsync { session ->
+        session.anchor.container?.let { plugin.hopperEvents.isReadOnly(it.primary.worldId) } == true
+    }
+
+    private fun closeAsync(matches: (ShulkerSession) -> Boolean) {
         registry.snapshot().forEach { holder ->
             val session = holder.session
-            if (containersOnly && session.anchor.type != AnchorType.CONTAINER) return@forEach
+            if (!matches(session)) return@forEach
             val player = Bukkit.getPlayer(holder.playerId)
             if (player == null) {
                 abandon(holder)
@@ -705,6 +718,12 @@ class ShulkerService(private val plugin: YuiShulkerPlugin, val items: ShulkerIte
         private const val QUICK_EXTRACT_SOUND = "minecraft:item.bundle.remove_one"
         private const val QUICK_INSERT_SOUND = "minecraft:item.bundle.insert"
         private const val QUICK_INSERT_FAIL_SOUND = "minecraft:item.bundle.insert_fail"
+
+        /** 箱内只读查看：预览开关开启，或本可编辑但因缺少修改权限、世界降级而只能看。 */
+        internal fun canPeek(
+            settings: PluginSettings, editable: Boolean, hasModify: Boolean, worldReadOnly: Boolean,
+        ): Boolean = settings.enabled && (settings.opening.peekInContainers ||
+            (editable && settings.opening.editInContainers && (!hasModify || worldReadOnly)))
 
         internal fun canCursorQuickExtract(
             settings: PluginSettings,

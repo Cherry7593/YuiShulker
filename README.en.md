@@ -47,7 +47,11 @@ Portable shulker boxes for **Paper / Folia 26.2+**: zero database, native Folia 
 
 Shulker boxes inside shared containers: only single/double chests, trapped chests and barrels allow read-write, guarded by a zero-database in-memory coordinate lock (`opening.edit-in-containers`, enabled by default, requires `yuishulker.modify`; when disabled it falls back to `opening.peek-in-containers`; players without modify permission can only preview). Hoppers, droppers, dispensers and shulker box blocks stay read-only (pure in-memory snapshot, zero writeback). Entities and third-party plugin menus do not respond. Stacked shulker boxes must be split before opening.
 
-**Server operators:** Container editing relies on hopper movement events. Keep the Paper world setting `hopper.disable-move-event: false`, or turn off `opening.edit-in-containers` if you need to disable these events. Before hot-unloading the plugin, disable container editing and run `/yuishulker reload` to let active edits finish saving.
+**Server operators:** Container editing relies on hopper movement events. Keep the Paper world setting `hopper.disable-move-event: false`. The plugin checks every world on enable, reload and world load. Worlds set to `true` are automatically downgraded to read-only with a single console warning; `/yuishulker status` lists downgraded worlds and worlds whose setting could not be read. A failed read does not trigger a downgrade (worlds already downgraded stay read-only), so please check those manually.
+
+The check uses a Paper API that reads the **config files on disk**, which may differ from the values the server is running with. If you edit the file without restarting, the running value still applies and the plugin cannot detect it. Restart the server after changing this setting instead of only running `/yuishulker reload`.
+
+Before hot-unloading the plugin, disable container editing and run `/yuishulker reload` to let active edits finish saving.
 
 ## Commands
 
@@ -56,7 +60,7 @@ Main command `/yuishulker`, aliases `/yshulker` and `/ys`.
 | Command | Description | Sender |
 | --- | --- | --- |
 | `/yuishulker return [workstation\|container\|enderchest\|all] [on\|off\|default]` | View or customize personal auto-return preferences (zero-database, stored on player PDC; requires `yuishulker.use`) | Player |
-| `/yuishulker status` | Toggles, language, active sessions, total opens and blocked attempts | Player / console |
+| `/yuishulker status` | Toggles, language, active sessions, total opens, blocked attempts and worlds downgraded to read-only container editing | Player / console |
 | `/yuishulker reload` | Reload config and language files; disabling the plugin safely saves every open box first | Player / console |
 | `/yuishulker version` | Plugin version and runtime summary | Player / console |
 | `/yuishulker clean` | Remove stale session markers and legacy tags from the shulker box in your main hand | Player |

@@ -2,10 +2,13 @@ package org.tsl.yuishulker
 
 import org.bstats.bukkit.Metrics
 import org.bukkit.NamespacedKey
+import org.bukkit.World
+import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.event.HandlerList
 import org.bukkit.plugin.java.JavaPlugin
 import org.tsl.yuishulker.command.YuiShulkerCommand
+import org.tsl.yuishulker.config.HopperEventMonitor
 import org.tsl.yuishulker.config.LangBundle
 import org.tsl.yuishulker.config.Messages
 import org.tsl.yuishulker.config.PluginSettings
@@ -39,6 +42,9 @@ class YuiShulkerPlugin : JavaPlugin() {
     lateinit var service: ShulkerService
         private set
 
+    /** 各世界漏斗搬运事件状态，决定箱内编辑是否降级为只读。 */
+    val hopperEvents = HopperEventMonitor(::loadPaperConfig) { logger.warning(it) }
+
     private var metrics: Metrics? = null
     private val moveListener by lazy { MoveListener(this) }
     private val moveListenerRegistered = AtomicBoolean(false)
@@ -50,6 +56,7 @@ class YuiShulkerPlugin : JavaPlugin() {
             logger.severe("配置加载失败，已使用默认配置: ${error.message}")
             runCatching { messages = Messages.load(this, settings.language) }
                 .onFailure { logger.severe("语言文件加载失败: ${it.message}") }
+            refreshHopperEvents(settings) // 沿用默认配置时箱内编辑同样开启，不能跳过检查
         }
         preferences = PlayerPreferences(this)
         service = ShulkerService(this, ShulkerItems(NamespacedKey(this, "active_session")))
@@ -96,6 +103,8 @@ class YuiShulkerPlugin : JavaPlugin() {
         val newSettings = PluginSettings.from(config)
         val newMessages = Messages.load(this, newSettings.language)
 
+        refreshHopperEvents(newSettings) // 先于新配置生效，刚开启编辑时也不会短暂放行
+
         val previousSettings = settings
         settings = newSettings
         messages = newMessages
@@ -107,10 +116,26 @@ class YuiShulkerPlugin : JavaPlugin() {
                 service.closeAllAsync()
             } else if (previousSettings.opening.editInContainers && !newSettings.opening.editInContainers) {
                 service.closeAllAsync(containersOnly = true)
+            } else {
+                service.closeReadOnlyWorldEdits()
             }
             syncMoveListener()
         }
     }
+
+    /** 世界加载时单独检查，此时 Paper 已创建并保存该世界的配置文件。 */
+    fun checkHopperEvents(world: World) {
+        hopperEvents.refresh(mapOf(world.uid to world.name), settings.enabled && settings.opening.editInContainers)
+        service.closeReadOnlyWorldEdits()
+    }
+
+    private fun refreshHopperEvents(settings: PluginSettings) = hopperEvents.refreshAll(
+        server.worlds.associate { it.uid to it.name }, settings.enabled && settings.opening.editInContainers,
+    )
+
+    /** Paper 没有提供运行值的公开接口；此处每次读取磁盘文件，可能与未重启生效的运行值不同。 */
+    @Suppress("DEPRECATION", "removal")
+    private fun loadPaperConfig(): ConfigurationSection = server.spigot().paperConfig
 
     private fun syncMoveListener() {
         if (settings.protection.disableMovingWhileOpen) {

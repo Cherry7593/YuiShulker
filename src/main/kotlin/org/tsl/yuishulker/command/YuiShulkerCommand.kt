@@ -196,6 +196,8 @@ class YuiShulkerCommand(private val plugin: YuiShulkerPlugin) : TabExecutor {
                 ),
             ),
         )
+        containerEditStatus(messages, settings.opening.editInContainers, plugin.hopperEvents.snapshot())
+            .forEach(sender::sendMessage)
     }
 
     private fun reload(sender: CommandSender) {

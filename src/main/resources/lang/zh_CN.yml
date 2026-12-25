@@ -45,5 +45,8 @@ admin:
   status-line-state: "<#9AA3A8>• 状态：{state} <#9AA3A8>· 语言：<#E2E8F0>{language} <#9AA3A8>· 版本：<#E2E8F0>{version}"
   status-line-sessions: "<#9AA3A8>• 当前打开：<#FFBB55><bold>{active}</bold> <#9AA3A8>· 累计打开：<#E2E8F0>{opens} <#9AA3A8>· 拦截异常：<#E2E8F0>{blocked}"
   status-line-openers: "<#9AA3A8>• 入口开关：手持 {hand} <#9AA3A8>· 背包 {inventory} <#9AA3A8>· 末影箱 {enderchest}"
+  status-line-container-edit: "<#9AA3A8>• 箱内编辑：{state}"
+  status-line-container-read-only: "<#FFC53D>⚠ 以下世界禁用了漏斗搬运事件，箱内编辑已降级为只读：<#E2E8F0>{worlds}"
+  status-line-container-unknown: "<#FF6B6B>✖ 无法读取以下世界的漏斗搬运事件设置，请人工核对：<#E2E8F0>{worlds}"
   state-enabled: "<#6FDB8A>已开启"
   state-disabled: "<#FF6B6B>已关闭"

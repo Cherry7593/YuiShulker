@@ -21,12 +21,14 @@ import org.bukkit.inventory.BlockInventoryHolder
 import org.bukkit.inventory.DoubleChestInventory
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryHolder
+import org.tsl.yuishulker.config.PluginSettings
 import org.tsl.yuishulker.core.BlockPos
 import org.tsl.yuishulker.core.ChunkPos
 import org.tsl.yuishulker.core.ContainerAccess
 import org.tsl.yuishulker.session.location
 import org.tsl.yuishulker.session.requiredChunks
 import org.tsl.yuishulker.session.resolveIn
+import org.tsl.yuishulker.session.ShulkerService
 import org.tsl.yuishulker.session.WorldContainers
 import org.tsl.yuishulker.session.WorldContainers.HolderKind
 import java.lang.reflect.Proxy
@@ -162,6 +164,21 @@ class OpenListenerTopFilterTest {
         assertFalse(OpenListener.canEditInContainers(true, true, hasUse = false, hasModify = true, creativeBlocked = false))
         assertFalse(OpenListener.canEditInContainers(true, true, hasUse = true, hasModify = false, creativeBlocked = false))
         assertFalse(OpenListener.canEditInContainers(true, true, hasUse = true, hasModify = true, creativeBlocked = true))
+        assertFalse(
+            OpenListener.canEditInContainers(true, true, hasUse = true, hasModify = true, creativeBlocked = false, worldReadOnly = true),
+        )
+    }
+
+    @Test
+    fun `downgraded world falls back to read only even when peeking is switched off`() {
+        val defaults = PluginSettings()
+        val noPeek = defaults.copy(opening = defaults.opening.copy(peekInContainers = false))
+        assertTrue(ShulkerService.canPeek(noPeek, editable = true, hasModify = true, worldReadOnly = true))
+        assertTrue(ShulkerService.canPeek(noPeek, editable = true, hasModify = false, worldReadOnly = false))
+        assertFalse(ShulkerService.canPeek(noPeek, editable = true, hasModify = true, worldReadOnly = false))
+        assertFalse(ShulkerService.canPeek(noPeek, editable = false, hasModify = true, worldReadOnly = true))
+        assertFalse(ShulkerService.canPeek(defaults.copy(enabled = false), editable = true, hasModify = true, worldReadOnly = true))
+        assertEquals(ContainerClickMode.PEEK, OpenListener.containerClickMode(editable = true, canEdit = false, canPeek = true))
     }
 
     @Test

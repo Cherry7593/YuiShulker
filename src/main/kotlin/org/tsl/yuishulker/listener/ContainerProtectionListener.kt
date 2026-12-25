@@ -18,6 +18,7 @@ import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.event.world.PortalCreateEvent
+import org.bukkit.event.world.WorldLoadEvent
 import org.tsl.yuishulker.YuiShulkerPlugin
 import org.tsl.yuishulker.core.BlockPos
 import org.tsl.yuishulker.core.ChunkPos
@@ -124,6 +125,9 @@ class ContainerProtectionListener(private val plugin: YuiShulkerPlugin) : Listen
         val pos = event.block.pos()
         if (locks.isBlockLocked(pos)) service.closeContainersAtBlock(pos)
     }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    fun onWorldLoad(event: WorldLoadEvent) = plugin.checkHopperEvents(event.world)
 
     @EventHandler(priority = EventPriority.MONITOR)
     fun onChunkUnload(event: ChunkUnloadEvent) {

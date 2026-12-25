@@ -47,7 +47,11 @@
 
 共享容器**内部**的潜影盒：仅单/双箱、陷阱箱、木桶内可读写，由零数据库的内存坐标锁保证同一时刻只有一人操作（`opening.edit-in-containers`，默认开启，需 `yuishulker.modify`；关闭时回退到 `opening.peek-in-containers`；无修改权限只能只读预览）；漏斗、发射器、投掷器、方块潜影盒继续只读查看（纯内存快照、零写回）；实体容器与第三方插件自定义菜单不响应。堆叠在一起的潜影盒需要先拆分才能打开。
 
-**服主注意：** 箱内编辑依赖服务端派发漏斗搬运事件。请保持 Paper 世界设置 `hopper.disable-move-event: false`；如必须关闭该事件，请把 `opening.edit-in-containers` 设为 `false`。热卸载插件前建议先关闭编辑开关并执行 `/yuishulker reload`，等活动会话保存完毕。
+**服主注意：** 箱内编辑依赖服务端派发漏斗搬运事件。请保持 Paper 世界设置 `hopper.disable-move-event: false`。插件在启用、重载和加载世界时逐个检查，为 `true` 的世界会自动把箱内编辑降级为只读，并在控制台告警一次；降级与读取失败的世界可用 `/yuishulker status` 查看。读取失败时不会自动降级（此前已降级的世界保持只读），请人工确认。
+
+该检查通过 Paper 接口读取**磁盘上的配置文件**，可能与服务器正在使用的运行值不同：改了文件但还没重启时，以运行值为准，插件无法察觉。因此修改该项后请重启服务器，不要只执行 `/yuishulker reload`。
+
+热卸载插件前建议先关闭编辑开关并执行 `/yuishulker reload`，等活动会话保存完毕。
 
 ## 命令
 
@@ -56,7 +60,7 @@
 | 命令 | 说明 | 执行者 |
 | --- | --- | --- |
 | `/yuishulker return [workstation\|container\|enderchest\|all] [on\|off\|default]` | 查看或单独切换自己的关盒自动返回偏好（零数据库，存于玩家原版数据；权限 `yuishulker.use`） | 玩家 |
-| `/yuishulker status` | 查看开关、语言、当前打开数、累计打开与拦截次数 | 玩家 / 控制台 |
+| `/yuishulker status` | 查看开关、语言、当前打开数、累计打开与拦截次数，以及箱内编辑被降级为只读的世界 | 玩家 / 控制台 |
 | `/yuishulker reload` | 热重载配置与语言文件；关闭总开关时会先安全保存所有打开的潜影盒 | 玩家 / 控制台 |
 | `/yuishulker version` | 查看插件版本与运行环境 | 玩家 / 控制台 |
 | `/yuishulker clean` | 清理主手潜影盒上的残留会话标记与旧插件标签 | 玩家 |

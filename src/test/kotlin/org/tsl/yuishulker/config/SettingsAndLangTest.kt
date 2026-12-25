@@ -169,7 +169,8 @@ class SettingsAndLangTest {
             "player.return-source-custom", "player.return-source-default",
             "admin.player-only", "admin.reloaded", "admin.reload-failed", "admin.no-shulker-in-hand", "admin.cleaned",
             "admin.already-clean", "admin.usage", "admin.version", "admin.status-header", "admin.status-line-state",
-            "admin.status-line-sessions", "admin.status-line-openers", "admin.state-enabled", "admin.state-disabled",
+            "admin.status-line-sessions", "admin.status-line-openers", "admin.status-line-container-edit",
+            "admin.status-line-container-read-only", "admin.status-line-container-unknown", "admin.state-enabled", "admin.state-disabled",
         )
         languages.forEach { lang -> assertEquals(used, bundle(lang).keys, "$lang 键集与代码使用不一致") }
     }

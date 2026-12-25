@@ -216,7 +216,7 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
         return anchor to context
     }
 
-    /** 共享容器内编辑：总开关、`edit-in-containers`、沿用 `yuishulker.use` + `yuishulker.modify` 与创造模式规则。 */
+    /** 共享容器内编辑：总开关、`edit-in-containers`、沿用 `yuishulker.use` + `yuishulker.modify` 与创造模式规则；漏斗搬运事件被禁用的世界一律不可编辑。 */
     private fun canEditInContainers(player: Player): Boolean {
         val s = plugin.settings
         return canEditInContainers(
@@ -224,6 +224,7 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             editInContainers = s.opening.editInContainers,
             hasUse = player.hasPermission(Permissions.USE),
             hasModify = player.hasPermission(Permissions.MODIFY),
+            worldReadOnly = plugin.hopperEvents.isReadOnly(player.world.uid),
             creativeBlocked = !s.opening.allowInCreative && player.gameMode == GameMode.CREATIVE,
         )
     }
@@ -293,7 +294,8 @@ class OpenListener(private val plugin: YuiShulkerPlugin) : Listener {
             hasUse: Boolean,
             hasModify: Boolean,
             creativeBlocked: Boolean,
-        ): Boolean = enabled && editInContainers && hasUse && hasModify && !creativeBlocked
+            worldReadOnly: Boolean = false,
+        ): Boolean = enabled && editInContainers && hasUse && hasModify && !creativeBlocked && !worldReadOnly
 
         /**
          * 已通过真实容器核验后的处理方式：编辑优先于预览开关；
