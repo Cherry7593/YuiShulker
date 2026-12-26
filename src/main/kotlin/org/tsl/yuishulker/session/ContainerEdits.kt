@@ -15,6 +15,7 @@ import org.tsl.yuishulker.core.ChunkPos
 import org.tsl.yuishulker.core.CloseIntent
 import org.tsl.yuishulker.core.ContainerLockRegistry
 import org.tsl.yuishulker.core.ContainerTarget
+import org.tsl.yuishulker.core.ContentsLedger
 import org.tsl.yuishulker.core.OpenSource
 import org.tsl.yuishulker.core.ReturnTarget
 import org.tsl.yuishulker.core.ReturnRules
@@ -34,12 +35,15 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
     private val items get() = service.items
     private val edits = ConcurrentHashMap<UUID, Edit>() // 从申请成功到最终写回完成（含未开窗及关窗后）
     private val ticketRefs = ConcurrentHashMap<ChunkPos, Int>()
+    private val audit = ContainerAudit.forPlugin(plugin)
 
-    private class Edit(val session: ShulkerSession, val target: ContainerTarget) {
+    /** [playerName] 在打开时记录，玩家离线后的最终写回仍能归属到本人。 */
+    private class Edit(val session: ShulkerSession, val target: ContainerTarget, val playerName: String) {
         val id get() = session.sessionId
         val pinned = mutableListOf<ChunkPos>() // 仅由坐标所属 region 线程操作
         val writes = ContainerWriteback<Array<ItemStack?>>()
         var tagged = false // 坐标线程确认落入真实槽后才允许写回
+        @Volatile var ledger: ContentsLedger<ItemStack>? = null // 与 tagged 同时建立，仅随成功写回推进
         @Volatile var timer: ScheduledTask? = null
         @Volatile var closedByDistance = false
         @Volatile var closeIntent = CloseIntent.OTHER
@@ -67,7 +71,7 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
             playerId, id, SessionToken(service.bootId, id).encode(), anchor, false, OpenSource.INVENTORY,
             ReturnTarget.Container(target),
         )
-        val edit = Edit(session, target)
+        val edit = Edit(session, target, player.name)
         plugin.server.regionScheduler.run(plugin, target.anchor.primary.location(player.world)) { _ ->
             if (!Bukkit.isOwnedByCurrentRegion(player) || !eligible(player, target) || player.openInventory !== sourceView ||
                 !service.checkAndNotifyOpen(player, facts, System.currentTimeMillis())
@@ -89,6 +93,7 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
                 items.setToken(item, session.token)
                 inv.setItem(anchor.slot, item)
                 edit.tagged = true
+                edit.ledger = ContentsLedger(contents.map { it?.clone() }, ItemStackOps)
                 handedOff = player.scheduler.run(plugin, { _ ->
                     attach(player, edit, sourceView, facts, contents, title)
                 }, { rollback(edit) }) != null
@@ -171,7 +176,17 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
         if (contents != null) items.writeContents(copy, contents)
         if (strip && !items.removeToken(copy)) return false
         inv.setItem(slot, copy)
+        if (contents != null) recordAudit(edit, contents)
         return true
+    }
+
+    /** 仅在真实写回之后调用。审计失败不得影响写回结果。 */
+    private fun recordAudit(edit: Edit, written: Array<ItemStack?>) {
+        audit.guarded {
+            val deltas = edit.ledger?.commit(written.asList()) ?: return
+            val world = Bukkit.getWorld(edit.target.worldId) ?: return
+            audit.record(edit.playerName, edit.target.anchor.primary.location(world), deltas)
+        }
     }
 
     private fun snapshot(holder: ShulkerInventoryHolder) = holder.inventory.contents.map { it?.clone() }.toTypedArray()
