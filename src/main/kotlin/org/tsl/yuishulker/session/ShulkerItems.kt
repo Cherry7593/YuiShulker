@@ -71,14 +71,18 @@ class ShulkerItems(val tokenKey: NamespacedKey) {
         return Array(SIZE) { idx -> contents.getOrNull(idx)?.takeUnless { it.isEmpty }?.clone() }
     }
 
-    fun writeContents(item: ItemStack, contents: Array<ItemStack?>) {
-        item.editMeta(BlockStateMeta::class.java) { meta ->
+    /** @return 盒内数据是否真的写入了 [item] */
+    fun writeContents(item: ItemStack, contents: Array<ItemStack?>): Boolean {
+        var written = false
+        val applied = item.editMeta(BlockStateMeta::class.java) { meta ->
             val box = meta.blockState as? ShulkerBox ?: return@editMeta
             box.inventory.contents = Array(box.inventory.size) { idx ->
                 contents.getOrNull(idx)?.takeUnless { it.isEmpty }?.clone()
             }
             meta.blockState = box
+            written = true
         }
+        return applied && written
     }
 
     /** 潜影盒自定义名称（原样 Component），无则返回 `null`。 */

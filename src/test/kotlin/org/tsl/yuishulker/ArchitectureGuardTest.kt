@@ -137,6 +137,8 @@ class ArchitectureGuardTest {
         }
         assertEquals(listOf("yshulker", "ys"), yaml.getStringList("commands/yuishulker/aliases"))
         assertTrue(yaml.getBoolean("folia-supported"))
+        assertEquals(listOf("CoreProtect", "HyperProtect"), yaml.getStringList("softdepend"))
+        assertTrue(yaml.getStringList("depend").isEmpty(), "审计插件只能是可选依赖")
     }
 
     @Test

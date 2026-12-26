@@ -3,6 +3,7 @@ version: '${version}'
 main: org.tsl.yuishulker.YuiShulkerPlugin
 api-version: '26.2'
 folia-supported: true
+softdepend: [CoreProtect, HyperProtect]
 authors: [Chryui]
 description: Zero-database, dupe-proof portable shulker boxes for Paper and Folia
 
