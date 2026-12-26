@@ -2,6 +2,8 @@ package org.tsl.yuishulker.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ContentsLedgerTest {
@@ -90,16 +92,49 @@ class ContentsLedgerTest {
         assertEquals(listOf(add(Stack("STONE", 5))), writes.complete({ ledger.commit(it!!) }, {}))
     }
 
-    @Test
-    fun `a failed write leaves its change for the next successful one`() {
-        val ledger = ContentsLedger(listOf(null), Ops)
-        // 与 ContainerEdits.persist 相同的顺序：写回成功才记账
-        fun persist(saved: Boolean, contents: List<Stack?>?) =
-            if (saved && contents != null) ledger.commit(contents) else emptyList()
+    /** 直接驱动 ContainerEdits.persist 使用的生产编排，按发生顺序记录每一步。 */
+    private class Store(initial: List<Stack?>) {
+        val ledger = ContentsLedger(initial, Ops)
+        val steps = mutableListOf<String>()
+        val recorded = mutableListOf<ContentsDelta<Stack>>()
 
-        assertTrue(persist(saved = false, listOf(Stack("STONE", 5))).isEmpty())
-        assertTrue(persist(saved = true, contents = null).isEmpty())
-        assertEquals(listOf(add(Stack("STONE", 8))), persist(saved = true, listOf(Stack("STONE", 8))))
+        fun persist(
+            contents: List<Stack?>?, written: Boolean = true, prepared: Boolean = true, store: () -> Unit = {},
+        ) = AuditedStore.run(
+            contents,
+            write = { steps += "write"; written },
+            prepare = { steps += "prepare"; prepared },
+            store = { steps += "store"; store() },
+            audit = { steps += "audit"; recorded += ledger.commit(it) },
+        )
+    }
+
+    @Test
+    fun `audit runs only after the item is stored`() {
+        val store = Store(listOf(null))
+        assertTrue(store.persist(listOf(Stack("STONE", 5))))
+        assertEquals(listOf("write", "prepare", "store", "audit"), store.steps)
+        assertEquals(listOf(add(Stack("STONE", 5))), store.recorded)
+    }
+
+    @Test
+    fun `failed writes record nothing and leave the change for the next success`() {
+        val store = Store(listOf(null))
+        val five = listOf(Stack("STONE", 5))
+        assertFailsWith<IllegalStateException> { store.persist(five) { error("store failed") } }
+        assertFalse(store.persist(five, prepared = false))
+        assertTrue(store.persist(five, written = false)) // 物品已存回但内容没有写入
+        assertFalse("audit" in store.steps)
+
+        assertTrue(store.persist(listOf(Stack("STONE", 8))))
+        assertEquals(listOf(add(Stack("STONE", 8))), store.recorded)
+    }
+
+    @Test
+    fun `rollback stores the item without writing or recording contents`() {
+        val store = Store(listOf(Stack("STONE", 5)))
+        assertTrue(store.persist(null))
+        assertEquals(listOf("prepare", "store"), store.steps)
     }
 
     @Test

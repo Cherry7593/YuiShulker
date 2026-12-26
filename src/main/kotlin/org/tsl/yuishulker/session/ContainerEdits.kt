@@ -11,6 +11,7 @@ import org.tsl.yuishulker.YuiShulkerPlugin
 import org.tsl.yuishulker.core.Anchor
 import org.tsl.yuishulker.core.AnchorResolver
 import org.tsl.yuishulker.core.AnchorType
+import org.tsl.yuishulker.core.AuditedStore
 import org.tsl.yuishulker.core.ChunkPos
 import org.tsl.yuishulker.core.CloseIntent
 import org.tsl.yuishulker.core.ContainerLockRegistry
@@ -173,11 +174,13 @@ internal class ContainerEdits(private val plugin: YuiShulkerPlugin, private val 
         val inv = edit.target.resolve() ?: return false
         val slot = locate(edit, inv) ?: return false
         val copy = inv.getItem(slot)?.clone() ?: return false
-        if (contents != null) items.writeContents(copy, contents)
-        if (strip && !items.removeToken(copy)) return false
-        inv.setItem(slot, copy)
-        if (contents != null) recordAudit(edit, contents)
-        return true
+        return AuditedStore.run(
+            contents,
+            write = { items.writeContents(copy, it) },
+            prepare = { !strip || items.removeToken(copy) },
+            store = { inv.setItem(slot, copy) },
+            audit = { recordAudit(edit, it) },
+        )
     }
 
     /** 仅在真实写回之后调用。审计失败不得影响写回结果。 */

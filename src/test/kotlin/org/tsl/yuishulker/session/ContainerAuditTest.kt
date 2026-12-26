@@ -52,7 +52,7 @@ class ContainerAuditTest {
     )
     private val warnings = mutableListOf<Throwable>()
 
-    private fun audit(provider: () -> Any?) = ContainerAudit(provider, warnings::add)
+    private fun audit(provider: () -> Any?) = ContainerAudit({ listOfNotNull(provider()) }, warnings::add)
 
     @Test
     fun `every delta reaches the API with user location item and action`() {
@@ -123,5 +123,29 @@ class ContainerAuditTest {
         assertEquals(2, first.calls.size)
         assertEquals(2, second.calls.size)
         assertTrue(warnings.isEmpty())
+    }
+
+    @Test
+    fun `an unusable provider does not hide a compatible one`() {
+        val broken = FakeApi(enabled = false) { true }
+        listOf(LegacyProvider(), FakeProvider(null), FakeProvider(broken)).forEach { first ->
+            val api = FakeApi(enabled = true) { true }
+            val providers = listOf(first, FakeProvider(api))
+            ContainerAudit({ providers }, warnings::add).record("Cherry", location, deltas)
+            assertEquals(2, api.calls.size)
+        }
+        assertTrue(broken.calls.isEmpty())
+        assertTrue(warnings.isEmpty())
+    }
+
+    @Test
+    fun `only one provider records even when it rejects or is listed twice`() {
+        val rejecting = FakeApi(enabled = true) { false }
+        val second = FakeApi(enabled = true) { true }
+        val first = FakeProvider(rejecting)
+        val providers = listOf(first, first, FakeProvider(second))
+        ContainerAudit({ providers }, warnings::add).record("Cherry", location, deltas)
+        assertEquals(2, rejecting.calls.size)
+        assertTrue(second.calls.isEmpty())
     }
 }

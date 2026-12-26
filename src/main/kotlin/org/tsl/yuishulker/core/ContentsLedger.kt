@@ -50,6 +50,25 @@ internal object ContentsDiff {
     }
 }
 
+/** 容器写回与记账的唯一顺序：只有内容确实写入且 [store] 正常返回后才会记账。 */
+internal object AuditedStore {
+    /**
+     * @param contents `null` 表示回滚，只存回物品，不写内容也不记账
+     * @param write 把内容写入物品副本，返回是否真的写入
+     * @param prepare 存回前的最后处理，返回 `false` 则放弃存回
+     * @return 物品是否已存回真实容器
+     */
+    inline fun <C : Any> run(
+        contents: C?, write: (C) -> Boolean, prepare: () -> Boolean, store: () -> Unit, audit: (C) -> Unit,
+    ): Boolean {
+        val written = contents?.takeIf { write(it) }
+        if (!prepare()) return false
+        store()
+        if (written != null) audit(written)
+        return true
+    }
+}
+
 /**
  * 单个会话的审计基线。只能在真实写回成功后调用 [commit]，因此失败与回滚不会产生记录，
  * 周期写回与最终写回共用同一基线也不会重复记账。传入的快照之后不得再被修改。
